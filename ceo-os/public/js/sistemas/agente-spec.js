@@ -36,7 +36,11 @@ const PROTO = ['__proto__', 'constructor', 'prototype'];
 const SECRETOS = /(sk-[A-Za-z0-9_-]{16,}|Bearer\s+[A-Za-z0-9._~+/-]{12,}|AIza[0-9A-Za-z_-]{30,}|ghp_[A-Za-z0-9]{30,}|xox[abp]-[A-Za-z0-9-]{10,}|(?:password|contraseña|secret|token|api[_-]?key|llave)\s*[:=]\s*\S+)/i;
 export const tieneSecreto = (s) => SECRETOS.test(String(s ?? ''));
 const norm = (s) => String(s ?? '').normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
-export const mesDe = (ahora = Date.now()) => new Date(ahora).toISOString().slice(0, 7);
+export function mesDe(ahora = Date.now()) {
+  const partes = new Intl.DateTimeFormat('en-US', { timeZone: 'America/Guatemala', year: 'numeric', month: '2-digit' }).formatToParts(new Date(ahora));
+  const year = partes.find((x) => x.type === 'year')?.value, month = partes.find((x) => x.type === 'month')?.value;
+  return year && month ? `${year}-${month}` : null;
+}
 
 // Recorre cualquier valor: prototipos, secretos en texto, profundidad, listas y textos absurdos. Devuelve los errores.
 function revisar(x, ruta, errs, prof = 0, cuenta = { n: 0 }) {
