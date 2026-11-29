@@ -10,6 +10,15 @@ Si el mapa y el código no coinciden, manda el código. Corrige el mapa en el mi
 3. **Corre el OS en local y las pruebas** de lo que tocaste (sección 9). Nunca contra la base de producción.
 4. **Como todo el repo:** antes de escribir, presenta qué cambia. Se escribe con el OK del CEO (`CLAUDE.md` de la raíz).
 
+### R7 · pantallas nuevas
+
+- `public/js/pulso/ritmos-ui.js` — Hoy → Ritmos (Lunes · Viernes · Mes · Trimestre), solo lectura y con fuente por punto; `screens/home.js` conserva el tablero y agrega el acceso compacto.
+- `public/js/revenue/atribucion-ui.js` — Revenue → Atribución para Sourced / Managed / Closed, correcciones versionadas y reglas de success fee solo para CEO.
+- `public/js/propuesta-ui.js` y `public/js/contexto/pendientes-ui.js` — bloques nuevos dentro de la Sala del cliente: borrador de propuesta y transcripciones sin marca, sin envío automático.
+- `public/js/sistemas/costo-ui.js` — consumo y tope mensual de `GET /api/sistemas/costo`; el CEO guarda topes por persona y cliente con `POST` y versión.
+- `public/js/canales-ui.js` — instrucciones de `/cliente <slug>`, Privacy Mode de BotFather y estado honesto del webhook de transcripciones.
+- `scripts/test-vision-pantallas-browser.mjs` — prueba Playwright con servidor local y API falsa explícita para escritorio, teléfono, claro y oscuro.
+
 ### Si vas a cambiar…
 
 | Si vas a cambiar… | Empieza en |
