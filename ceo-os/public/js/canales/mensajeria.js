@@ -55,9 +55,17 @@ export function comandoDe(texto) {
 export const formatoTelegram = (t) => String(t ?? '').replace(/[\\_*[\]()~`>#+\-=|{}.!]/g, '\\$&');
 
 // ---------- Parseo ----------
-// Telegram → un mensaje normalizado, o null (grupos, bots, edición, cosas que no entendemos).
+// Telegram → un mensaje normalizado, o null (canales, bots, edición, cosas que no entendemos).
 export function parsearTelegram(update) {
-  const base = (chat, from) => (chat?.type === 'private' && from && !from.is_bot && /^\d{1,20}$/.test(String(chat.id)) ? { canal: 'telegram', chatId: String(chat.id), usuarioExterno: String(from.id) } : null);
+  const base = (chat, from) => {
+    if (!chat || !from || from.is_bot || !/^\d{1,20}$/.test(String(from.id))) return null;
+    if (chat.type === 'private' && /^\d{1,20}$/.test(String(chat.id))) return { canal: 'telegram', chatId: String(chat.id), usuarioExterno: String(from.id) };
+    if (['group', 'supergroup'].includes(chat.type) && /^-?\d{1,20}$/.test(String(chat.id))) {
+      const nombre = limpio([from.first_name, from.last_name].filter(Boolean).join(' ') || from.username || String(from.id), 80);
+      return { canal: 'telegram', chatId: String(chat.id), usuarioExterno: String(from.id), chatType: chat.type, messageId: '', nombre };
+    }
+    return null;
+  };
   const cq = update?.callback_query;
   if (cq) {
     const b = base(cq.message?.chat, cq.from), cb = parsearCallback(cq.data);
@@ -65,6 +73,8 @@ export function parsearTelegram(update) {
   }
   const m = update?.message, b = base(m?.chat, m?.from);
   if (!b) return null;
+  if (b.chatType) b.messageId = /^\d{1,20}$/.test(String(m.message_id)) ? String(m.message_id) : '';
+  if (b.chatType && !b.messageId) return null;
   const voz = m.voice || m.audio;
   if (voz?.file_id) return { ...b, tipo: 'voz', texto: '', archivoId: String(voz.file_id).slice(0, 200) };
   if (typeof m.text !== 'string') return null;

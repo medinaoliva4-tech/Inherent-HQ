@@ -31,7 +31,18 @@ const err = (res, e) => res.status(e.status || 500).json({ error: e.status ? e.m
 // ---------- El conector de reuniones (MCP de transcripciones) ----------
 // Hoy está desconectado y lo dice; la ingesta manual (POST …/transcripcion) funciona igual. Inyectable para probar el día que se conecte.
 export const conectorReuniones = {
-  capability: () => ({ conectado: false, nombre: 'Transcripciones de reuniones', ingesta_manual: true, mensaje: 'El conector de transcripciones no está conectado: pega la transcripción y el OS la procesa igual.' }),
+  capability: () => {
+    const preparado = Boolean(String(process.env.NOTETAKER_WEBHOOK_SECRET || '').trim());
+    return {
+      conectado: false,
+      nombre: 'Transcripciones de reuniones',
+      ingesta_manual: true,
+      webhook_preparado: preparado,
+      mensaje: preparado
+        ? 'El conector de transcripciones no está conectado; el webhook firmado ya está preparado.'
+        : 'El conector de transcripciones no está conectado y falta NOTETAKER_WEBHOOK_SECRET para preparar el webhook.',
+    };
+  },
 };
 
 // ---------- Acceso ----------
@@ -43,8 +54,17 @@ const permiteFuente = (u) => (f) => !f.interno || (f.tipo === 'crm' ? veCrm(u) :
 async function entrar(req, res, { write = false } = {}) {
   const areas = write ? AREAS_ESCRIBIR : AREAS_LEER;
   const u = await guardAny(req, res, areas, { write }); if (!u) return null; // un cliente del portal no pasa (403)
-  if (u.role !== 'ceo' && !areas.some((a) => permiteArea(u, a, { write }) && levelOf(u, a) !== 'resumen')) { res.status(403).json({ error: 'Tu vista no abre el contexto de los clientes' }); return null; }
+  if (!puedeEntrar(u, { write })) { res.status(403).json({ error: 'Tu vista no abre el contexto de los clientes' }); return null; }
   return u;
+}
+const puedeEntrar = (u, { write = false } = {}) => u?.role !== 'client' && AREAS_ESCRIBIR.some((a) => permiteArea(u, a, { write }) && levelOf(u, a) !== 'resumen');
+// La usan las fuentes sin sesión (Telegram y el webhook firmado) después de identificar a la persona.
+export async function puedeEscribirMarca(u, slug) {
+  if (!puedeEntrar(u, { write: true }) || !slugOk(slug)) return false;
+  if (slug === 'personal') return u.role === 'ceo';
+  if (!(await intel.slugValido(slug))) return false;
+  const sc = await scoper(u);
+  return !sc || slug === 'inherent' || sc.client(slug);
 }
 // La marca tiene que existir y estar entre las de quien pregunta; si no, el mismo 404 (no dice cuál de las dos cosas pasó).
 async function marca(req, res, u, slug) {
@@ -64,7 +84,7 @@ const participantesDe = (x) => (Array.isArray(x) ? x : []).slice(0, 30).map((p) 
 }).filter(Boolean);
 const publico = (c) => ({ id: c.id, v: c.v, cita: c.cita, quien: c.quien, para_cuando: c.para_cuando, precision: c.precision, tipo: c.tipo, confianza: c.confianza, razon: c.razon, estado: c.estado, tarea_id: c.tarea_id || null, fuente_id: c.fuente_id });
 
-export async function ingerir(u, slug, b, { ahoraMs = Date.now() } = {}) {
+export async function ingerir(u, slug, b, { ahoraMs = Date.now(), clave = '' } = {}) {
   const texto = typeof b.texto === 'string' ? b.texto : '';
   if (!texto.trim()) fail(400, 'TEXTO', 'Falta la transcripción');
   if (texto.length > MAX_CHARS) fail(413, 'GRANDE', 'La transcripción es demasiado larga');
@@ -74,12 +94,12 @@ export async function ingerir(u, slug, b, { ahoraMs = Date.now() } = {}) {
   if (!fecha) fail(400, 'FECHA', 'La fecha no es válida (usa AAAA-MM-DD)');
   const fechaIso = typeof b.fecha === 'string' && /[T ]\d{2}:\d{2}/.test(b.fecha) ? b.fecha : isoDe(fecha);
   const participantes = participantesDe(b.participantes), interno = origen === 'nota' || b.interno === true;
-  const hash = sha(`${slug}\n${norm(texto)}`), id = hash.slice(0, 32);
+  const hash = sha(`${slug}\n${norm(texto)}`), id = (clave ? sha(`${slug}\n${String(clave).slice(0, 240)}`) : hash).slice(0, 32);
   let fuente = await db.get(COLL_F, id), duplicada = Boolean(fuente);
   if (!fuente) {
     const turnos = parsearTranscripcion(texto), senales = extraerSenales(turnos, { participantes });
     try {
-      fuente = await db.create(COLL_F, { slug, tipo: origen, origen, titulo: String(b.titulo || '').replace(/\s+/g, ' ').trim().slice(0, 120), fecha: fechaIso, participantes, interno, texto, hash, turnos_n: turnos.length, senales, creado_por: u.email }, u.email, id);
+      fuente = await db.create(COLL_F, { slug, tipo: origen, origen, titulo: String(b.titulo || '').replace(/\s+/g, ' ').trim().slice(0, 120), fecha: fechaIso, participantes, interno, texto, hash, ...(clave ? { idempotencia: String(clave).slice(0, 240) } : {}), turnos_n: turnos.length, senales, creado_por: u.email }, u.email, id);
     } catch (e) { fuente = await db.get(COLL_F, id); if (!fuente) throw e; duplicada = true; } // dos envíos a la vez: gana uno
   }
   // Se extrae SIEMPRE de lo que quedó guardado (no de lo que llegó en este envío): un duplicado con otros espacios no cambia las citas ni los ids.
