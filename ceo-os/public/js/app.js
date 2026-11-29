@@ -7,14 +7,14 @@ import { pocket, soloCompu } from './pocket.js';
 import { applyViews, movedRoute } from './roleviews.js';
 import { applyLevels, baseDefaults, LEVELS_ID } from './levels.js';
 import { $, $$, html, raw, mount, api, events, toast, col, ask, closeDrawer, setViewSection, IC, emblem, emblemaTema, initials, infoTips, canTransition, ico, skel, roleName, escalonar } from './core.js';
-import { openSearch, searchOpen } from './search.js';
+import { openSearch, searchOpen, accionesDe } from './search.js';
 import { marcarSeccion, instalarBoton } from './guia.js';
 import { primerDia } from './primer-dia.js';
 import { svgIco } from './iconos.js';
 import { abrirEnChat } from './areas.js';
 import { WORKSPACES, wsDe, wsDeRuta, puedeWs, herramientaDe } from './herramientas.js';
 import { migasDe } from './migas.js';
-import { contextoDe } from './contexto.js';
+import { contextoDe, contextoActual } from './contexto.js';
 import { SECCIONES } from './guia-secciones.js';
 
 // Tooltips de [data-tip] y teclado/ARIA de toda lista .tabs / .seg (ui.js), una vez para todo el OS.
@@ -65,6 +65,7 @@ const ERR = { conector: 'No se pudo conectar la app.', dominio: 'No pudimos veri
 { const c = new URLSearchParams(location.search).get('connect'); if (c) { try { sessionStorage.setItem('connect', c); } catch {} history.replaceState(null, '', '/'); } }
 const pendingConnect = () => { try { return sessionStorage.getItem('connect'); } catch { return null; } };
 
+import { esNativo, iniciar as loginNativo, escucharRetorno } from './login-nativo.js';
 async function loginView() {
   delete document.documentElement.dataset.pantalla; delete document.documentElement.dataset.capa; delete document.documentElement.dataset.barra;
   let st = { google: false, db: false, domain: 'inherentglobal.com' };
@@ -90,6 +91,11 @@ async function loginView() {
       </div>
     </div></div>`);
   if (err) history.replaceState(null, '', '/');
+  // App nativa: el login con Google sale al navegador del sistema y vuelve con un código de un uso (login-nativo.js).
+  if (esNativo()) {
+    for (const a of root.querySelectorAll('a.gbtn[href^="/api/auth/google"]')) a.addEventListener('click', (e) => { e.preventDefault(); loginNativo({ portal: /portal=1/.test(a.getAttribute('href')) }).catch((x) => toast(x.message, true)); });
+    escucharRetorno({ alEntrar: () => location.replace('/'), alFallar: (m) => toast(m, true) });
+  }
   bootSalir();
 }
 
@@ -113,7 +119,7 @@ const hasOrg = () => me.role !== 'client' && ORG_AREAS.some((a) => me.areas.incl
 const sees = (k) => {
   if (k === 'me') return true;
   if (me.role === 'client') return k === 'portal';
-  if (['avisos', 'home', 'calendario', 'chat', 'ai', 'agentes', 'ajustes', 'vision'].includes(k)) return true;
+  if (['avisos', 'home', 'decide', 'studio', 'revenue', 'sistemas', 'calendario', 'chat', 'ai', 'agentes', 'ajustes', 'vision'].includes(k)) return true;
   if (k === 'setup') return me.role === 'ceo';
   if (k === 'services') return me.areas.includes('sales');
   if (k === 'areas') return me.role !== 'client' && AREAS.some((a) => puedeVerArea(me, a.id));
@@ -125,17 +131,30 @@ const sees = (k) => {
 // [id, nombre, ruta, ve?, ícono, color?]; sin `ve`, la página la ve todo el equipo; con `color`, el ítem lleva el de su área.
 // Home, Calendario y Library son ítems de primer nivel (sin flecha). Library conserva su regla de siempre (area('library')).
 const NAV = [
+  // El organismo (docs/PLAN-ORGANISMO.md): Hoy · Revenue · Clientes · Studio · Biblioteca, y la trastienda «Sistemas». Lo que aún no tiene
+  // reemplazo vive agrupado debajo (Operación · Empresa · Áreas) y se retira cuando su sustituto exista.
   { id: 'home', nombre: 'Hoy', ruta: 'home', icono: 'nav-home', ve: equipo },
+  { id: 'decide', nombre: 'Decide', ruta: 'decide', icono: 'check', ve: equipo, oculto: true }, // vive dentro de Hoy («Te necesita») y en la barra del teléfono
   { id: 'chat', nombre: 'Chat', ruta: 'chat', icono: 'chat-ia', ve: equipo, oculto: true }, // se abre desde el selector de workspace
-  { id: 'agentes', nombre: 'Agentes', ruta: 'ai/agentes', icono: 'agents', ve: equipo },
-  { id: 'calendario', nombre: 'Calendario', ruta: 'calendario', icono: 'calendar', ve: equipo },
-  { id: 'org', nombre: 'Organización', ruta: 'org', icono: 'nav-organization', ve: () => hasOrg(),
+  { id: 'revenue', nombre: 'Revenue', ruta: 'revenue', icono: 'megaphone', ve: area('sales') },
+  { id: 'clients', nombre: 'Clientes', ruta: 'org/clients', icono: 'folder-open', ve: area('clients') },
+  { id: 'studio', nombre: 'Studio', ruta: 'studio', icono: 'video', ve: () => me.role !== 'client' && me.areas.includes('content'), oculto: true }, // vive como herramienta dentro de Marketing y Producción (Áreas)
+  { id: 'library', nombre: 'Biblioteca', ruta: 'org/library', icono: 'nav-library', ve: area('library') },
+  { id: 'sistemas', nombre: 'Sistemas', ruta: 'sistemas', icono: 'agents', ve: equipo,
     items: [
+      ['sistemas', 'Constructor de agentes', 'sistemas', equipo, 'agents'],
+      ['workflows', 'Workflows', 'sistemas/workflows', equipo, 'git-branch'],
+      ['agentes', 'Agentes en marcha', 'ai/agentes', equipo, 'agents'],
+      ['setup', 'Configuración', 'org/setup', ceo, 'settings'],
+    ] },
+  { id: 'agentes', nombre: 'Agentes', ruta: 'ai/agentes', icono: 'agents', ve: equipo, oculto: true }, // lo usa la hoja «Más» del teléfono
+  { id: 'calendario', nombre: 'Calendario', ruta: 'calendario', icono: 'calendar', ve: equipo, oculto: true }, // dentro de «Operación»
+  { id: 'org', nombre: 'Operación', ruta: 'org', icono: 'nav-organization', ve: () => hasOrg(),
+    items: [
+      ['calendario', 'Calendario', 'calendario', equipo, 'calendar'],
       ['operations', 'Proyectos', 'org/operations', area('operations'), 'kanban'],
       ['work', 'Tareas', 'org/work', area('work'), 'square-check'],
-      ['sales', 'CRM', 'org/sales', area('sales'), 'megaphone'],
       ['cal', 'Fechas', 'org/operations/cal', area('operations'), 'calendar-days'],
-      ['clients', 'Clientes', 'org/clients', area('clients'), 'folder-open'],
       ['services', 'Servicios', 'org/services', () => full('sales'), 'briefcase'],
       ['finances', 'Finanzas', 'org/finanzas', area('finanzas'), 'nav-finances'],
     ] },
@@ -145,11 +164,9 @@ const NAV = [
       ['vision', 'Visión', 'org/vision', equipo, 'eye'],
       ['roadmap', 'Roadmap', 'org/roadmap', area('roadmap'), 'rocket'],
       ['laya', 'Laya', 'org/team/laya', ceo, 'message-square'],
-      ['setup', 'Configuración', 'org/setup', ceo, 'settings'],
     ] },
   { id: 'areas', nombre: 'Áreas', ruta: 'areas', icono: 'layout-grid', ve: () => sees('areas'),
     items: AREAS.map((a) => [a.id, a.nombre, 'areas/' + a.id, () => puedeVerArea(me, a.id), a.icono, a.color]) },
-  { id: 'library', nombre: 'Biblioteca', ruta: 'org/library', icono: 'nav-library', ve: area('library') },
   // Abajo, junto a tu cuenta: no son destinos del día a día.
   { id: 'mcps', nombre: 'Conexiones', ruta: 'ai/mcps', icono: 'link', ve: equipo, pie: true },
   { id: 'ajustes', nombre: 'Ajustes', ruta: 'ajustes/ia', icono: 'settings', ve: equipo, pie: true },
@@ -173,9 +190,9 @@ function paginaDe(url) {
 // equipo) vale el prefijo de su ruta.
 const grupoEnRuta = (n, url) => { const pag = paginaDe(url); return pag ? pag[1] === n : enRuta(url, n.ruta); };
 
-const SCREENS = { ws: 'workspace', me: 'me', avisos: 'avisos', home: 'home', work: 'work', finanzas: 'finance', sales: 'sales', services: 'services', operations: 'operations', roadmap: 'roadmap', clients: 'clients', library: 'library', team: 'team', setup: 'setup', portal: 'portal', vision: 'vision', chat: 'llm', ai: 'harness', agentes: 'agentes', ajustes: 'ajustes', areas: 'areas', calendario: 'calendario' };
+const SCREENS = { ws: 'workspace', me: 'me', avisos: 'avisos', home: 'home', decide: 'decide', studio: 'studio', revenue: 'revenue', sistemas: 'sistemas', work: 'work', finanzas: 'finance', sales: 'sales', services: 'services', operations: 'operations', roadmap: 'roadmap', clients: 'clients', library: 'library', team: 'team', setup: 'setup', portal: 'portal', vision: 'vision', chat: 'llm', ai: 'harness', agentes: 'agentes', ajustes: 'ajustes', areas: 'areas', calendario: 'calendario' };
 // El nombre de cada pantalla (lo que recibe en `label`): los de NAV, más las que no están en la barra.
-const LABEL = { ajustes: 'Ajustes', agentes: 'Agentes', me: 'Mi perfil', avisos: 'Avisos', portal: 'Mi portal', chat: 'Chat', ai: 'Inherent AI', areas: 'Áreas', home: 'Home', calendario: 'Calendario' };
+const LABEL = { ajustes: 'Ajustes', agentes: 'Agentes', me: 'Mi perfil', avisos: 'Avisos', decide: 'Decide', studio: 'Studio', revenue: 'Revenue', sistemas: 'Agentes', portal: 'Mi portal', chat: 'Chat', ai: 'Inherent AI', areas: 'Áreas', home: 'Home', calendario: 'Calendario' };
 for (const n of NAV) for (const [, nombre, ruta] of todasDe(n)) { const m = /^org\/([\w-]+)$/.exec(ruta); if (m && !LABEL[m[1]]) LABEL[m[1]] = nombre; }
 // La capa de cada pantalla (html[data-capa]): home · calendario · org · ai · areas · '' (Mi perfil, Avisos, el portal).
 const capaDe = (k) => (k === 'home' ? 'home' : k === 'calendario' ? 'calendario' : k === 'areas' || k === 'ws' ? 'areas' : k === 'chat' || k === 'ai' || k === 'agentes' ? 'ai' : ORG_SCREENS.includes(k) ? 'org' : '');
@@ -236,7 +253,11 @@ function resolve(path) {
   const a = parts[0];
   if (a === 'me') return { key: 'me', rest: parts.slice(1), url: parts.join('/') };
   if (a === 'avisos') return sees('avisos') ? { key: 'avisos', rest: [], url: 'avisos' } : fallback();
-  if (a === 'home') return sees('home') ? { key: 'home', rest: [], url: 'home' } : fallback();
+  if (a === 'home') return sees('home') ? { key: 'home', rest: parts.slice(1), url: parts.join('/') } : fallback();
+  if (a === 'studio') return sees('studio') && me.role !== 'client' ? { key: 'studio', rest: parts.slice(1), url: parts.join('/') } : fallback();
+  if (a === 'revenue') return me.role !== 'client' && me.areas.includes('sales') ? { key: 'revenue', rest: parts.slice(1), url: parts.join('/') } : fallback();
+  if (a === 'sistemas') return sees('sistemas') && me.role !== 'client' ? { key: 'sistemas', rest: parts.slice(1), url: parts.join('/') } : fallback();
+  if (a === 'decide') return sees('decide') && me.role !== 'client' ? { key: 'decide', rest: [], url: 'decide' } : fallback();
   // Calendario: #/calendario/trabajo (el de trabajo) o #/calendario/contenido[/<marca>]; sin vista abre Trabajo. La pantalla recibe
   // sub[0] = la vista y sub[1] = la marca (si viene).
   if (a === 'calendario') {
@@ -250,7 +271,7 @@ function resolve(path) {
   // Agents: #/ai/agentes[/<agente>[/<pestaña>|/trabajos/<trabajo>[/etapas]]] (el trabajo abre su chat; /etapas, la vista por etapas).
   if (a === 'ai' && parts[1] === 'agentes') { const ID = /^[\w-]{4,60}$/, [ag, tab, tr, vista] = parts.slice(2); const rest = !ID.test(ag || '') ? [] : tab === 'trabajos' && ID.test(tr || '') ? [ag, 'trabajos', tr, ...(vista === 'etapas' ? ['etapas'] : [])] : ['workflow', 'trabajos', 'settings'].includes(tab) ? [ag, tab] : [ag]; return sees('agentes') ? { key: 'agentes', rest, url: ['ai', 'agentes', ...rest].join('/') } : fallback(); }
   // Ajustes: #/ajustes[/ia]. Todo el equipo lo abre; conectar lo hacen el CEO y el COO (el servidor lo hace cumplir).
-  if (a === 'ajustes') return sees('ajustes') ? { key: 'ajustes', rest: ['ia'], url: 'ajustes/ia' } : fallback();
+  if (a === 'ajustes') { const t = parts[1] === 'canales' ? 'canales' : 'ia'; return sees('ajustes') ? { key: 'ajustes', rest: [t], url: `ajustes/${t}` } : fallback(); }
   if (a === 'ai') return sees('ai') ? (parts[1] === 'mcps' ? { key: 'ai', rest: ['mcps'], url: 'ai/mcps' } : { key: 'ai', rest: [], url: 'ai' }) : fallback();
   // Áreas: #/areas/<área>. Sin área (o una que no existe) abre la primera que esta persona ve; una que no ve, el fallback de siempre.
   if (a === 'areas') {
@@ -268,7 +289,7 @@ function resolve(path) {
   return { key, rest: org.slice(1), url: 'org/' + org.join('/') };
 }
 // Una ruta guardada que todavía puede abrir (solo la forma; el permiso lo revisa resolve, sin volver a landing).
-const esRutaViva = (r) => /^(home|calendario|ai|chat|avisos|me|areas)(\/|$)|^(org|ws)\/./.test(r || '');
+const esRutaViva = (r) => /^(home|decide|studio|revenue|sistemas|calendario|ai|chat|avisos|me|areas)(\/|$)|^(org|ws)\/./.test(r || '');
 // Dónde abre la app: la última ruta, o lo que el CEO decidió para el perfil (me.start) → Home, una sección o un área.
 function landing(useLast = true) {
   if (me.role === 'client') return 'portal';
@@ -455,15 +476,17 @@ document.addEventListener('keydown', (e) => {
 function celHtml() {
   const b = (id, label, icon, hoja = true) => (hoja ? html`<button type="button" class="nc-b" data-nc="${id}" data-hoja="${id}" aria-haspopup="dialog" aria-expanded="false">${ico(icon, 20)}<span>${label}</span></button>` : html`<a class="nc-b" href="#/${id}" data-nc="${id}">${ico(icon, 20)}<span>${label}</span></a>`);
   if (me.role === 'client') return html`<nav class="nav-cel" aria-label="Secciones">${b('portal', 'Mi portal', 'nav-portal', false)}${b('mas', 'Más', 'ellipsis')}</nav>`;
-  return html`<nav class="nav-cel" aria-label="Secciones">${b('home', 'Hoy', 'nav-home', false)}${b('chat', 'Chat', 'chat-ia', false)}${b('ai/agentes', 'Agentes', 'agents', false)}${b('calendario', 'Calendario', 'calendar', false)}${b('mas', 'Más', 'ellipsis')}</nav>`;
+  return html`<nav class="nav-cel" aria-label="Secciones">${b('home', 'Hoy', 'nav-home', false)}${b('chat', 'Chat', 'chat-ia', false)}${b('org/clients', 'Clientes', 'folder-open', false)}${b('areas', 'Áreas', 'nav-organization', false)}${b('mas', 'Más', 'ellipsis')}</nav>`; // las 5 puertas (plan § 8): Hoy · Chat · Clientes · Áreas · Más (Decide, Calendario y Agentes viven en Más)
 }
 // El botón de abajo que corresponde a la ruta (Organization y Library viven en la hoja «Más», con Avisos y Mi perfil).
 const celKey = (cur) => {
   const k = cur.key;
-  if (k === 'home' || k === 'calendario' || k === 'chat') return k;
-  if (k === 'agentes') return 'ai/agentes';
+  if (k === 'home' || k === 'chat') return k;
+  if (k === 'studio' || k === 'areas' || k === 'ws') return 'areas';
+  if (k === 'clients') return 'org/clients';
+  if (k === 'decide' || k === 'calendario' || k === 'agentes') return 'mas';
   if (k === 'portal' && me.role === 'client') return 'portal';
-  return ['avisos', 'me', 'ajustes', 'ai', 'areas'].includes(k) || ORG_SCREENS.includes(k) ? 'mas' : '';
+  return ['avisos', 'me', 'ajustes', 'ai'].includes(k) || ORG_SCREENS.includes(k) ? 'mas' : '';
 };
 function paintCel(cur = resolve(hashNow())) {
   const tt = $('#top-t'); if (tt) tt.textContent = cur.key === 'ws' ? wsDe(cur.rest[0])?.nombre || 'Áreas' : paginaDe(cur.url)?.[0]?.[1] || LABEL[cur.key] || 'Inherent';
@@ -486,7 +509,7 @@ function abrirHoja(id, btn) {
     else {
       const grupo = (id) => { const n = navDe(id); return n.ve() ? html`<span class="lat-k">${n.nombre}</span>${deNav(itemsDe(n))}` : ''; }, lib = navDe('library');
       const it1 = (n) => it(n.ruta, n.nombre, ico(n.icono, 18), pag?.[0]?.[2] === n.ruta || cur.key === n.id);
-      cuerpo = html`${['home', 'chat', 'agentes', 'calendario'].map((id) => it1(navDe(id)))}${grupo('org')}${grupo('empresa')}${grupo('areas')}<span class="lat-k">Más</span>${lib.ve() ? it(lib.ruta, lib.nombre, ico(lib.icono, 18), pag?.[0]?.[2] === lib.ruta) : ''}${it('avisos', 'Avisos', ico('bell', 18), cur.key === 'avisos')}${it('ai/mcps', 'Conexiones', ico('link', 18), cur.url === 'ai/mcps')}${it('ajustes/ia', 'Ajustes', ico('settings', 18), cur.key === 'ajustes')}${guia && !guia.hidden ? bt('guia', 'Cómo se usa', ico('video', 18)) : ''}`;
+      cuerpo = html`${['home', 'decide', 'chat', 'agentes', 'calendario'].map((id) => it1(navDe(id)))}${grupo('org')}${grupo('empresa')}${grupo('areas')}<span class="lat-k">Más</span>${lib.ve() ? it(lib.ruta, lib.nombre, ico(lib.icono, 18), pag?.[0]?.[2] === lib.ruta) : ''}${it('avisos', 'Avisos', ico('bell', 18), cur.key === 'avisos')}${it('ai/mcps', 'Conexiones', ico('link', 18), cur.url === 'ai/mcps')}${it('ajustes/ia', 'Ajustes', ico('settings', 18), cur.key === 'ajustes')}${guia && !guia.hidden ? bt('guia', 'Cómo se usa', ico('video', 18)) : ''}`;
     }
   }
   const h = document.createElement('div'); h.className = 'hoja'; h.dataset.hoja = id; h.setAttribute('data-popover', ''); h.setAttribute('role', 'dialog'); h.setAttribute('aria-label', titulo);
@@ -526,7 +549,7 @@ function jumpItems() {
   push('Avisos', 'Lo que pide atención: tu trabajo, cada cliente y la plataforma', '#/avisos', svgIco('bell', 16));
   return out;
 }
-const search = () => { if (me && me.role !== 'client') openSearch({ jump: jumpItems }); };
+const search = () => { if (me && me.role !== 'client') openSearch({ jump: jumpItems, acciones: () => accionesDe(me, { slug: contextoActual(me) || '' }) }); };
 document.addEventListener('keydown', (e) => { if ((e.metaKey || e.ctrlKey) && !e.altKey && e.key.toLowerCase() === 'k') { if (!me || me.role === 'client' || !$('.app') || document.querySelector('dialog[open]')) return; e.preventDefault(); if (!searchOpen()) search(); } });
 
 // ---------- El cascarón: la barra, la cabecera del cel y el main ----------

@@ -29,6 +29,7 @@ http.createServer(async (req, res) => {
     req.query = { ...Object.fromEntries(u.searchParams), route, ...(atRoot ? { at: 'root' } : {}) };
     const chunks = []; for await (const c of req) chunks.push(c);
     const raw = Buffer.concat(chunks).toString();
+    req.rawBody = raw; // las firmas de los webhooks se calculan sobre los bytes exactos
     try { req.body = raw ? JSON.parse(raw) : {}; } catch { req.body = String(req.headers['content-type'] || '').includes('urlencoded') ? Object.fromEntries(new URLSearchParams(raw)) : {}; }
     return api(req, res);
   }
