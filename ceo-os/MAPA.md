@@ -654,6 +654,9 @@ Todos en `public/js/`. «Puro» = sin DOM ni red: lo comparten servidor, conecto
 - `flowui.js` — subir un pago, ver el comprobante y arrancar el proyecto.
 - `quotes-short.js` — la tabla corta de cotizaciones.
 - `diagnostico.js` — el quiz público.
+- `public/js/revenue/atribucion.js` + `api/_lib/atribucion.js` — registro por cliente y venta de Sourced, Managed o Closed; valida los 5 criterios del Blueprint, calcula el fee desde la regla aprobada vigente sin usar coma flotante, aplica alcance y oculta montos/reglas a Ventas. Las rutas viven fuera de `/api/db`; las correcciones son versiones nuevas.
+- `scripts/test-vision-atribucion.mjs` — prueba aislada con PGlite: permisos, alcance, cliente, duplicado, corrección con CAS, regla sin aprobar, entrada hostil y cálculo exacto.
+- `docs/ATRIBUCION.md` — rutas, permisos, variables existentes y conexiones que todavía no están hechas.
 
 **Servicios y precios**
 - `catalogo.js` — el catálogo de servicios y su editor (el costo, solo CEO).
@@ -1025,4 +1028,4 @@ Prueba de navegador con dictado/audio/proveedor simulados; falta micrófono, son
 | La app de Apple | `../ios/` (Capacitor 8) | Cápsula que carga el OS por https; `npm run ios:instalar`; guía `ios/LEEME.md` | `cd ../ios && npm test` |
 | Barra de 5 puertas | `celHtml()` en `public/js/app.js` + bloque `max-width:760px` de `app.css` | Hoy · Decide · Chat · Calendario · Más (D10 en `docs/DECISIONES-FABLE.md`) | `scripts/test-rutas-vision.mjs` (con `npm run dev`) |
 
-Colecciones nuevas (solo por su ruta, nunca por `/api/db`): `wf_defs`, `wf_runs`, `wf_events`, `wf_limits`, `portal_links`, `native_codes`.
+Colecciones nuevas (solo por su ruta, nunca por `/api/db`): `wf_defs`, `wf_runs`, `wf_events`, `wf_limits`, `portal_links`, `native_codes`, `revenue_attributions`, `revenue_fee_rules`.
