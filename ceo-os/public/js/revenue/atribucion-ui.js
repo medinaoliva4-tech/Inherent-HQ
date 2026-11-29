@@ -3,6 +3,7 @@ import { h } from '../kit/dom.js';
 import { MODALIDADES, BASES, CRITERIOS, SIN_DATOS } from './atribucion.js';
 
 const campo = (label, name, type = 'text', required = true) => h('label', { class: 'atr-campo' }, h('span', {}, label), h('input', { class: 'in', name, type, required, autocomplete: 'off' }));
+const ETIQUETAS = { origen_crm: 'Origen en el CRM', actividad_crm: 'Actividad en el CRM', elegibilidad_cliente: 'Elegibilidad del cliente', base_comision: 'Base de la comisión', reglas_renovacion_disputa: 'Renovación y disputas' };
 const money = (x) => x == null || x.minor == null ? SIN_DATOS : `${x.currency || ''} ${(Number(x.minor) / 100).toLocaleString('es-GT', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 const aCentavos = (v) => /^\d+(\.\d{1,2})?$/.test(String(v).trim()) ? String(Math.round(Number(v) * 100)) : '';
 
@@ -23,7 +24,7 @@ export async function pintarAtribucion(box, { me }) {
       campo('Cliente · slug', 'cliente_slug'), campo('Lead', 'lead_id'), campo('Venta', 'venta_id'), campo('Fecha de venta', 'fecha_venta', 'date'),
       h('label', { class: 'atr-campo' }, h('span', {}, 'Modalidad'), h('select', { class: 'in', name: 'modalidad' }, MODALIDADES.map((x) => h('option', { value: x }, x)))),
       ...(ceo ? [h('label', { class: 'atr-campo' }, h('span', {}, 'Importe'), h('input', { class: 'in', name: 'monto', type: 'number', min: '0', step: '0.01', required: true })), h('label', { class: 'atr-campo' }, h('span', {}, 'Moneda'), h('input', { class: 'in', name: 'currency', value: 'GTQ', maxlength: '3' })), h('label', { class: 'atr-campo' }, h('span', {}, 'Base'), h('select', { class: 'in', name: 'base' }, BASES.map((x) => h('option', { value: x }, x))))] : []),
-      ...CRITERIOS.map((x) => campo(x.replaceAll('_', ' '), `criterio_${x}`)),
+      ...CRITERIOS.map((x) => campo(ETIQUETAS[x] || x, `criterio_${x}`)),
       h('div', { class: 'atr-actions' }, h('button', { type: 'submit', class: 'btn' }, 'Guardar'), h('span', { class: 'atr-form-msg', 'aria-live': 'polite' })));
     form.addEventListener('submit', async (e) => {
       e.preventDefault(); const d = Object.fromEntries(new FormData(form));
@@ -61,7 +62,7 @@ export async function pintarAtribucion(box, { me }) {
   };
   const pintar = () => {
     const body = error ? h('div', { class: 'atr-empty' }, h('b', {}, error.status === 403 || error.status === 404 ? 'Esta vista no está disponible para tu rol.' : 'No pude cargar Revenue.'), h('p', {}, error.message || ''), h('button', { class: 'btn ghost', type: 'button', onClick: cargar }, 'Reintentar')) : cargando ? h('div', { class: 'atr-loading' }, h('i', {}), h('i', {})) : h('div', { class: 'atr-grid' }, ceo ? h('section', { class: 'atr-panel' }, formRegistro()) : h('div', { class: 'atr-empty' }, h('b', {}, 'El CEO registra cada venta'), h('p', {}, 'Lleva monto y comisión. Aquí ves la modalidad de las ventas de tus marcas.')), h('section', { class: 'atr-panel' }, h('header', {}, h('h2', {}, 'Registro'), h('span', { class: 'chip' }, `${registros.length} ventas`)), tabla()), reglasUI());
-    zona.replaceChildren(h('div', { class: 'atr-intro' }, h('div', {}, h('span', { class: 'lbl' }, 'Revenue'), h('h1', {}, 'Atribución'), h('p', {}, 'Sourced · Managed · Closed. La evidencia manda.')), h('a', { class: 'btn ghost sm', href: '#/revenue' }, '← Revenue')), body);
+    zona.replaceChildren(body);
     if (!ceo) zona.querySelector('.atr-grid')?.classList.add('atr-sin-reglas');
     if (ceo) zona.querySelector('.atr-rule-form')?.addEventListener('submit', async (e) => { e.preventDefault(); const f = e.currentTarget, d = Object.fromEntries(new FormData(f)); let msg = f.querySelector('.atr-rule-msg'); if (!msg) { msg = h('small', { class: 'atr-rule-msg', 'aria-live': 'polite' }); f.append(msg); } try { await api('revenue/atribucion/fee-reglas', { method: 'POST', body: { ...d, aplica_a: 'Growth Partnership', redondeo: 'half-up', vigente_hasta: null } }); f.reset(); msg.textContent = 'Regla creada'; await cargar(); } catch (x) { msg.textContent = x.message || 'No se pudo crear. Reintentar'; } });
   };

@@ -42,7 +42,7 @@ export function armarPropuesta({ slug = '', nombre = '', ficha = {}, fuentes = [
   return {
     slug: clean(slug, 60), nombre: clean(nombre, 120), estado: 'Borrador', orden: ['alcance', 'precio'],
     alcance, precio, puedeEnviar: false,
-    sinDatos: { alcance: alcance.length ? null : `${SIN_DATOS} · falta la ficha de oferta`, precio: precio ? null : `${SIN_DATOS} · falta una cotización aprobada` },
+    sinDatos: { alcance: alcance.length ? null : `${SIN_DATOS} · la ficha no trae la tabla «Qué incluye» y no hay llamadas con alcance`, precio: precio ? null : `${SIN_DATOS} · falta una cotización aprobada` },
   };
 }
 
