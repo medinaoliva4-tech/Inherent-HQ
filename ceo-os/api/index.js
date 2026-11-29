@@ -33,6 +33,7 @@ import * as ideacion from './_lib/ideacion.js';
 import * as contextoVivo from './_lib/contexto-vivo.js';
 import * as canales from './_lib/canales.js';
 import * as leadEngine from './_lib/lead-engine.js';
+import * as atribucion from './_lib/atribucion.js';
 import * as tick from './_lib/tick.js';
 import * as creacion from './_lib/creacion.js';
 import * as planMes from './_lib/plan.js';
@@ -1197,6 +1198,7 @@ canales.rutas(on);
 // El gateway del Chat entra a los canales por inyección. `transcribir` queda sin conectar a propósito: el servidor no tiene voz→texto; sin él el bot lo dice.
 canales.configurar({ responder: (texto, u) => chat.responderPorCanal(texto, u) });
 leadEngine.rutas(on);
+atribucion.rutas(on);
 tick.rutas(on);
 // ---------- App 01 · Marca › Crear: formatos (plantillas) y guiones ----------
 creacion.rutas(on);
