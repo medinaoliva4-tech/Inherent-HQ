@@ -32,6 +32,7 @@ import * as agentesBanco from './_lib/agentes-banco.js';
 import * as ideacion from './_lib/ideacion.js';
 import * as contextoVivo from './_lib/contexto-vivo.js';
 import * as propuesta from './_lib/propuesta.js';
+import * as contextoFuentes from './_lib/contexto-fuentes.js';
 import * as canales from './_lib/canales.js';
 import * as pulso from './_lib/pulso.js';
 import * as leadEngine from './_lib/lead-engine.js';
@@ -1197,6 +1198,7 @@ agentesBanco.rutas(on);
 ideacion.rutas(on);
 contextoVivo.rutas(on);
 propuesta.rutas(on);
+contextoFuentes.rutas(on);
 canales.rutas(on);
 pulso.rutas(on);
 // El gateway del Chat entra a los canales por inyección. `transcribir` queda sin conectar a propósito: el servidor no tiene voz→texto; sin él el bot lo dice.

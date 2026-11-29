@@ -15,6 +15,7 @@ import { decisionesDe } from './decide.js';
 import { VACIO } from '../../public/js/decide.js';
 import { COLL } from '../../public/js/entregables.js';
 import * as M from '../../public/js/canales/mensajeria.js';
+import { tratarGrupo } from './contexto-fuentes.js';
 
 export const COLL_V = 'canal_vinculos', COLL_C = 'canal_codigos', COLL_P = 'canal_pendientes', COLL_A = 'canal_avisados', CANALES = ['telegram', 'whatsapp', 'imessage'];
 const TTL_CODIGO = 10 * 60_000, ALFABETO = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789', MAX_TARJETAS = 3;
@@ -149,6 +150,7 @@ function excede(m, ahoraMs) {
 export async function tratar(m) {
   const ahoraMs = deps.ahora(), out = (texto, extra = {}) => ({ canal: m.canal, chatId: m.chatId, texto, ...extra }), enviarTodo = async (xs) => { for (const x of xs) await enviar(x); };
   const tope = excede(m, ahoraMs);
+  if (m.chatType) { if (!tope) await tratarGrupo(m); return; }
   let vin = await db.get(COLL_V, idV(m.canal, m.chatId));
   const cmd = m.tipo === 'comando' ? M.comandoDe(m.texto) : null;
   if (!vin) { // sin vínculo: silencio, salvo para /vincular (quien lo intenta necesita saber si el código sirvió)
