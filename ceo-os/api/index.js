@@ -34,6 +34,7 @@ import * as contextoVivo from './_lib/contexto-vivo.js';
 import * as propuesta from './_lib/propuesta.js';
 import * as contextoFuentes from './_lib/contexto-fuentes.js';
 import * as canales from './_lib/canales.js';
+import { transcribirTelegram } from './_lib/voz.js';
 import * as pulso from './_lib/pulso.js';
 import * as leadEngine from './_lib/lead-engine.js';
 import * as atribucion from './_lib/atribucion.js';
@@ -1201,8 +1202,8 @@ propuesta.rutas(on);
 contextoFuentes.rutas(on);
 canales.rutas(on);
 pulso.rutas(on);
-// El gateway del Chat entra a los canales por inyección. `transcribir` queda sin conectar a propósito: el servidor no tiene voz→texto; sin él el bot lo dice.
-canales.configurar({ responder: (texto, u) => chat.responderPorCanal(texto, u) });
+// El gateway del Chat entra a los canales por inyección. La voz usa el mismo gateway y, si falta configuración, lo dice sin fingir conexión.
+canales.configurar({ responder: (texto, u, contexto) => chat.responderPorCanal(texto, u, { contexto }), transcribir: transcribirTelegram });
 leadEngine.rutas(on);
 atribucion.rutas(on);
 tick.rutas(on);

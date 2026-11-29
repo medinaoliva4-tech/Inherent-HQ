@@ -43,7 +43,7 @@ async function guardarChat(cur, data, who) {
 }
 
 // Se llama desde canales.js. Nunca devuelve mensajes para enviar al grupo.
-export async function tratarGrupo(m) {
+export async function tratarGrupo(m, { transcribir = null } = {}) {
   if (!m?.chatType || !m.messageId || !m.usuarioExterno) return;
   const id = chatIdDe(m.chatId), cur = await db.get(COLL_CHATS, id), cmd = comandoGrupo(m.texto);
   if (cmd?.comando === 'cliente') {
@@ -63,12 +63,17 @@ export async function tratarGrupo(m) {
   if (!cur || cur.estado !== 'conectado' || cur.archivado || typeof m.texto !== 'string') return;
   const u = await equipo(cur.conectado_por);
   if (!u || !(await puedeEscribirMarca(u, cur.slug))) return;
-  const fecha = isoDe(diaDe(new Date())), participante = String(m.nombre || m.usuarioExterno).slice(0, 80), turnos = [{ quien: participante, t: null, texto: m.texto }];
+  const receipt = mensajeIdDe(m); if (await db.get(COLL_CHATS, receipt)) return;
+  let texto = m.texto;
+  if (m.tipo === 'voz') {
+    if (typeof transcribir !== 'function') return;
+    try { texto = await transcribir({ canal: m.canal, chatId: m.chatId, archivoId: m.archivoId, duracion: m.duracion, usuario: u }); } catch { return; }
+  }
+  if (typeof texto !== 'string' || !texto.trim()) return;
+  const fecha = isoDe(diaDe(new Date())), participante = String(m.nombre || m.usuarioExterno).slice(0, 80), turnos = [{ quien: participante, t: null, texto }];
   const compromisos = extraerCompromisos(turnos, { participantes: [participante], fecha }), senales = extraerSenales(turnos, { participantes: [participante] });
   if (!compromisos.length && !Object.values(senales).some((xs) => Array.isArray(xs) && xs.length)) return;
-  const receipt = mensajeIdDe(m);
-  if (await db.get(COLL_CHATS, receipt)) return;
-  await ingerir(u, cur.slug, { origen: 'mensaje', interno: true, fecha, titulo: `Telegram · ${participante}`, participantes: [{ nombre: participante }], texto: m.texto }, { clave: `telegram:${m.chatId}:${m.messageId}` });
+  await ingerir(u, cur.slug, { origen: 'mensaje', interno: true, fecha, titulo: `Telegram · ${participante}`, participantes: [{ nombre: participante }], texto }, { clave: `telegram:${m.chatId}:${m.messageId}` });
   try { await db.create(COLL_CHATS, { tipo: 'mensaje', chatId: String(m.chatId), messageId: String(m.messageId), slug: cur.slug, estado: 'procesado' }, u.email, receipt); } catch { /* otro webhook ya dejó el recibo */ }
 }
 

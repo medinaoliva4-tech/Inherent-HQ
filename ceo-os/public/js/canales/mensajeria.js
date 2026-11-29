@@ -76,7 +76,7 @@ export function parsearTelegram(update) {
   if (b.chatType) b.messageId = /^\d{1,20}$/.test(String(m.message_id)) ? String(m.message_id) : '';
   if (b.chatType && !b.messageId) return null;
   const voz = m.voice || m.audio;
-  if (voz?.file_id) return { ...b, tipo: 'voz', texto: '', archivoId: String(voz.file_id).slice(0, 200) };
+  if (voz?.file_id && /^[A-Za-z0-9:_-]{1,200}$/.test(String(voz.file_id))) return { ...b, tipo: 'voz', texto: '', archivoId: String(voz.file_id), ...(Number.isFinite(Number(voz.duration)) ? { duracion: Number(voz.duration) } : {}) };
   if (typeof m.text !== 'string') return null;
   const texto = limpio(m.text);
   return texto ? { ...b, tipo: comandoDe(texto) ? 'comando' : 'texto', texto } : null;
@@ -88,7 +88,7 @@ export function parsearWhatsAppCloud(payload) {
     if (!/^\d{6,20}$/.test(String(m?.from || ''))) continue;
     const b = { canal: 'whatsapp', chatId: String(m.from), usuarioExterno: String(m.from), ts: Number(m.timestamp) ? Number(m.timestamp) * 1000 : 0 };
     if (m.type === 'text' && typeof m.text?.body === 'string') { const texto = limpio(m.text.body); if (texto) out.push({ ...b, tipo: comandoDe(texto) ? 'comando' : 'texto', texto }); }
-    else if (m.type === 'audio' && m.audio?.id) out.push({ ...b, tipo: 'voz', texto: '', archivoId: String(m.audio.id).slice(0, 200) });
+    else if (m.type === 'audio' && m.audio?.id && /^[A-Za-z0-9:_-]{1,200}$/.test(String(m.audio.id))) out.push({ ...b, tipo: 'voz', texto: '', archivoId: String(m.audio.id), ...(Number.isFinite(Number(m.audio.duration)) ? { duracion: Number(m.audio.duration) } : {}) });
     else if (m.type === 'interactive') { const r = m.interactive?.button_reply || m.interactive?.list_reply, cb = parsearCallback(r?.id); if (cb) out.push({ ...b, tipo: 'callback', texto: '', callback: cb }); }
   }
   return out;

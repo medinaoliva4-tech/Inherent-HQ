@@ -39,7 +39,7 @@ const enLinea = (g) => Boolean(g?.at && Date.now() - Date.parse(g.at) < 90 * 100
 // Una conversación oculta por persona (no sale en su lista del Chat); es de ella y de nadie más. Sin llaves nuevas.
 const dormirMs = (ms) => new Promise((r) => setTimeout(r, ms));
 export const idCanal = (email) => `inh-libre-general-canal${crypto.createHash('sha256').update(lc(email)).digest('hex').slice(0, 16)}`;
-export async function responderPorCanal(texto, u, { esperaMs = 45_000, cadaMs = 1500, dormir = dormirMs } = {}) {
+export async function responderPorCanal(texto, u, { esperaMs = 45_000, cadaMs = 1500, dormir = dormirMs, contexto = null } = {}) {
   if (!u?.email || u.role === 'client') return 'No puedo atenderte por aquí.';
   const mensaje = txt(texto, MAX_MSG).trim(); if (!mensaje) return '';
   const g = await db.get(GW, 'vps').catch(() => null);
@@ -52,7 +52,9 @@ export async function responderPorCanal(texto, u, { esperaMs = 45_000, cadaMs = 
   const mensajes = [...(s.mensajes || []), { role: 'user', content: mensaje, at: ahora(), canal: true }].slice(-MAX_MSGS);
   const empresa = await saberEmpresa(u).catch(() => '');
   const { id: _i, v, _meta, ...datos } = s;
-  const d = await db.update(COLL, id, { ...datos, mensajes, turno: { estado: 'en_cola', at: ahora(), modelo: g.modelos[0], sistema: empresa, esfuerzo: '', desde: mensajes.length } }, v, u.email);
+  const voz = contexto?.ciclo ? `\n\nCONTEXTO DEL CICLO (dato del OS): día ${contexto.ciclo.dia} del ciclo, fase «${String(contexto.ciclo.fase?.nombre || '').slice(0, 120)}».` : '';
+  const marca = contexto?.marca ? ` Marca de este turno: ${String(contexto.marca).slice(0, 60)}.` : ' No se asignó una marca a este turno.';
+  const d = await db.update(COLL, id, { ...datos, mensajes, turno: { estado: 'en_cola', at: ahora(), modelo: g.modelos[0], sistema: `${empresa}${voz}${marca}`, esfuerzo: '', desde: mensajes.length } }, v, u.email);
   if (!d) return 'Estaba ocupado con otro mensaje. Vuelve a intentar.';
   const desde = mensajes.length;
   for (let t = 0; t <= esperaMs; t += cadaMs) {
