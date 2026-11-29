@@ -131,6 +131,17 @@ async function fuentesDe(u, slug) {
   return out;
 }
 
+// Fuentes literales para una propuesta: solo llamadas/reuniones/mensajes públicos del contexto.
+// Las notas internas no entran aunque quien arma la propuesta pueda verlas en el OS.
+export async function fuentesParaPropuesta(u, slug) {
+  const sc = await scoper(u);
+  if (sc && slug !== 'inherent' && !sc.client(slug)) return [];
+  return (await db.list(COLL_F)).filter((f) => f.slug === slug && !f.interno && ORIGENES.includes(f.origen || f.tipo)).map((f) => ({
+    id: f.id, tipo: f.tipo, titulo: f.titulo, fecha: f.fecha, texto: f.texto, participantes: f.participantes,
+    compromisos: [], senales: f.senales || {},
+  }));
+}
+
 // ---------- Aceptar / descartar ----------
 const vDe = (b, cur) => (b?.v != null && Number.isInteger(Number(b.v)) ? Number(b.v) : cur.v);
 const CONFLICTO = 'Alguien lo cambió justo ahora. Recarga y vuelve a intentar.';

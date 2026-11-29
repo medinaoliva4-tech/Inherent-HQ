@@ -1029,3 +1029,12 @@ Prueba de navegador con dictado/audio/proveedor simulados; falta micrófono, son
 | Barra de 5 puertas | `celHtml()` en `public/js/app.js` + bloque `max-width:760px` de `app.css` | Hoy · Decide · Chat · Calendario · Más (D10 en `docs/DECISIONES-FABLE.md`) | `scripts/test-rutas-vision.mjs` (con `npm run dev`) |
 
 Colecciones nuevas (solo por su ruta, nunca por `/api/db`): `wf_defs`, `wf_runs`, `wf_events`, `wf_limits`, `portal_links`, `native_codes`, `revenue_attributions`, `revenue_fee_rules`.
+Colecciones nuevas (solo por su ruta, nunca por `/api/db`): `wf_defs`, `wf_runs`, `wf_events`, `wf_limits`, `portal_links`, `native_codes`, `propuestas`.
+
+**R6 · Propuesta y Día 20**
+- `public/js/propuesta.js` — módulo puro: alcance con fuentes, citas literales, precio aprobado o `null`, borrador que nunca se envía solo.
+- `public/js/dia20.js` — módulo puro: diapositivas del ciclo desde aprobados, resultados e hilo; quita costos, horas y notas internas.
+- `api/_lib/propuesta.js` — `GET/POST /api/propuesta/*` y `GET /api/dia20/:slug?mes=AAAA-MM`; guard, alcance, permisos de precio y CAS.
+- `api/_lib/contexto-vivo.js` — `fuentesParaPropuesta` entrega al paquete solo transcripciones públicas, nunca notas internas.
+- `scripts/test-vision-propuesta.mjs` — prueba TDD con PGlite, permisos, otra marca, repetición y entrada hostil.
+- `docs/PROPUESTA.md` — contrato corto, rutas y límites de conexión.
