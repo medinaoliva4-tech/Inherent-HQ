@@ -241,19 +241,22 @@ await test('banco: sin ejecutor conectado dice «disconnected» y no inventa nad
   assert.equal((await api(E.ai, 'sistemas/agentes/revenue-leads/banco', 'POST', { casos: [] })).status, 400);
   assert.equal((await api(E.ai, 'sistemas/agentes/revenue-leads/banco', 'POST', { casos: casos(), modelo: 'inventado' })).status, 400);
 });
-await test('banco sin precios aprobados: costo «sin dato» y NO se activa; con el precio del CEO, sí, y el panel de costo lo registra', async () => {
+await test('banco sin precio o sin topes aprobados se rechaza; con precio y topes del CEO, sí corre y el panel lo registra', async () => {
   const sin = await api(E.ai, 'sistemas/agentes/revenue-leads/banco', 'POST', { casos: casos(5), version: 2 });
-  assert.equal(sin.status, 200); assert.equal(sin.data.reporte.calidad, 1); assert.equal(sin.data.reporte.costo_por_caso, null); assert.equal(sin.data.reporte.costo_etiqueta, 'sin dato'); assert.match(sin.data.presupuesto.sin_tope, /No hay topes aprobados/);
+  assert.equal(sin.status, 200); assert.equal(sin.data.reporte.n_corridos, 0); assert.equal(sin.data.reporte.porCaso[0].corrio, false); assert.equal(sin.data.reporte.porCaso[0].fallas[0].regla, 'presupuesto'); assert.match(sin.data.reporte.porCaso[0].fallas[0].detalle, /costo del modelo no está aprobado/);
   const no = await api(E.ai, 'sistemas/agentes/revenue-leads/activar', 'POST', {}); assert.equal(no.status, 409); assert.match(no.data.razones.join(), /sin dato/);
   assert.equal((await api(E.ceo, 'sistemas/costo', 'POST', { precios: PRECIOS })).status, 200);
+  const sinTope = await api(E.ai, 'sistemas/agentes/revenue-leads/banco', 'POST', { casos: casos(5), version: 2 });
+  assert.equal(sinTope.status, 200); assert.equal(sinTope.data.reporte.n_corridos, 0); assert.equal(sinTope.data.reporte.porCaso[0].corrio, false); assert.equal(sinTope.data.reporte.porCaso[0].fallas[0].regla, 'presupuesto'); assert.match(sinTope.data.reporte.porCaso[0].fallas[0].detalle, /No hay tope aprobado/);
+  assert.equal((await api(E.ceo, 'sistemas/costo', 'POST', { precios: PRECIOS, topes: { persona: { [E.ai]: 10 }, cliente: { acme: 10 } } })).status, 200);
   assert.equal((await api(E.ceo, 'sistemas/costo', 'POST', { precios: { 'nivel-medio': { in: -1, out: 1 } } })).status, 400);
   const con$ = await api(E.ai, 'sistemas/agentes/revenue-leads/banco', 'POST', { casos: casos(5) });
   assert.equal(con$.data.reporte.costo_total, 0.0125); assert.equal(con$.data.reporte.costo_etiqueta, 'US$ 0.0025'); assert.equal(con$.data.presupuesto.cortado, false);
   const ok = await api(E.ai, 'sistemas/agentes/revenue-leads/activar', 'POST', {}); assert.equal(ok.status, 200, JSON.stringify(ok.data)); assert.equal(ok.data.modo, 'activo'); assert.equal(ok.data.costo_etiqueta, 'US$ 0.0025');
   assert.equal((await api(E.ai, 'sistemas/agentes')).data.agentes.find((a) => a.id === 'revenue-leads').estado, 'activo');
   const costo = (await api(E.ceo, 'sistemas/costo')).data;
-  assert.equal(costo.mes, '2026-11'); assert.equal(costo.sin_precio, 5, 'las 5 corridas sin precio quedaron «sin dato», no en cero');
-  const tarea = costo.por_tarea.find((t) => t.clave === 'banco:revenue-leads--v2'); assert.equal(tarea.gastado, 0.0125); assert.equal(tarea.sin_dato, 5);
+  assert.equal(costo.mes, '2026-11'); assert.equal(costo.sin_precio, 0, 'lo no autorizado no entra al libro de gasto');
+  const tarea = costo.por_tarea.find((t) => t.clave === 'banco:revenue-leads--v2'); assert.equal(tarea.gastado, 0.0125); assert.equal(tarea.sin_dato, 0);
 });
 await test('activar: calidad baja → 409; pocos casos → 409; una versión nueva sin banco → 409 aunque la anterior esté activa', async () => {
   await api(E.ai, 'sistemas/agentes', 'POST', { spec: con({ id: 'agente-malo', nombre: 'Agente malo' }) });
@@ -290,7 +293,7 @@ await test('router de costo por ruta: prueba otro modelo con la misma especifica
   assert.equal((await api(E.ai, 'sistemas/agentes/router/modelo?calidadMin=1')).data.modelo, 'nivel-bajo');
 });
 await test('presupuesto atómico: dos peticiones a la vez con lugar para UNA — una pasa y la otra se corta', async () => {
-  assert.equal((await api(E.ceo, 'sistemas/costo', 'POST', { topes: { persona: { [E.ai]: 0.5 } }, aviso: 0.8 })).status, 200);
+  assert.equal((await api(E.ceo, 'sistemas/costo', 'POST', { topes: { persona: { [E.ai]: 0.5 }, cliente: { acme: 10 } }, aviso: 0.8 })).status, 200);
   const dos = await Promise.all([1, 2].map((i) => api(E.ai, 'sistemas/agentes/revenue-leads/banco', 'POST', { version: 2, casos: [{ id: 'uno', entrada: `LENTO ${i}`, debeIncluir: ['puntaje'] }] })));
   const corrieron = dos.map((r) => r.data.reporte.porCaso[0].corrio).sort();
   assert.deepEqual(corrieron, [false, true], 'una corrió y la otra se cortó');
@@ -307,7 +310,7 @@ await test('presupuesto: aviso al 80 %, corte, y si un alcance corta se devuelve
   const cfg2 = { topes: { persona: { 'p@y.co': 10 }, cliente: { acme: 0.1 } }, aviso: 0.8 };
   const c = await AB.reservar({ persona: 'p@y.co', cliente: 'acme' }, 0.5, { ahora: T0, config: cfg2 }); assert.equal(c.ok, false); assert.equal(c.alcance, 'cliente');
   assert.equal((await db.get(AB.COLL_PRESUPUESTO, 'g--persona--p@y.co--2026-11')).gastado, 0, 'la persona recuperó lo que se le había tomado');
-  const sin = await AB.reservar({ persona: 'sin@tope.co', cliente: 'otro' }, 5, { ahora: T0, config: cfg }); assert.equal(sin.ok, true); assert.deepEqual(sin.sinTope, ['persona', 'cliente'], 'sin tope aprobado no se inventa uno: se dice');
+  const sin = await AB.reservar({ persona: 'sin@tope.co', cliente: 'otro' }, 5, { ahora: T0, config: cfg }); assert.equal(sin.ok, false); assert.equal(sin.estado, 'sin_tope'); assert.deepEqual(sin.sinTope, ['persona', 'cliente'], 'sin tope aprobado no autoriza el costo positivo');
   const dosYa = await Promise.all([1, 2].map(() => AB.reservar({ persona: 'carrera@y.co' }, 0.6, { ahora: T0, config: { topes: { persona: { 'carrera@y.co': 1 } }, aviso: 0.8 } })));
   assert.equal(dosYa.filter((r) => r.ok).length, 1, 'de dos reservas simultáneas, una sola cabe');
   assert.equal((await db.get(AB.COLL_PRESUPUESTO, 'g--persona--carrera@y.co--2026-11')).gastado, 0.6);
@@ -315,10 +318,10 @@ await test('presupuesto: aviso al 80 %, corte, y si un alcance corta se devuelve
 await test('panel de costo: gasto por tarea, persona, cliente y agente; tope null donde nadie lo aprobó; el equipo ve solo lo suyo', async () => {
   const c = (await api(E.ceo, 'sistemas/costo')).data;
   const ai = c.por_persona.find((p) => p.clave === E.ai); assert.equal(ai.tope, 0.5); assert.ok(ai.gastado > 0); assert.ok(['ok', 'aviso'].includes(ai.estado));
-  const acme = c.por_cliente.find((p) => p.clave === 'acme'); assert.equal(acme.tope, null); assert.equal(acme.estado, 'sin_tope'); assert.equal(acme.pct, null);
+  const acme = c.por_cliente.find((p) => p.clave === 'acme'); assert.equal(acme.tope, 10); assert.ok(['ok', 'aviso'].includes(acme.estado)); assert.ok(acme.pct != null);
   assert.ok(c.por_agente.some((a) => a.clave === 'revenue-leads')); assert.ok(c.por_tarea.length >= 3); assert.equal(c.topes_aprobados, true);
   const propio = (await api(E.ai, 'sistemas/costo')).data; assert.ok(propio.por_persona.every((p) => p.clave === E.ai)); assert.ok(propio.por_tarea.length >= 3);
-  const ajeno = (await api(E.team, 'sistemas/costo')).data; assert.equal(ajeno.por_persona.length, 0); assert.equal(ajeno.por_tarea.length, 0, 'lo que gastó otra persona no se ve');
+  const ajeno = (await api(E.team, 'sistemas/costo')).data; assert.deepEqual(ajeno.por_persona.map((p) => p.clave), [E.team]); assert.equal(ajeno.por_persona[0].tope, null); assert.equal(ajeno.por_tarea.length, 0, 'lo que gastó otra persona no se ve');
   const otroMes = (await api(E.ceo, 'sistemas/costo?mes=2026-10')).data; assert.equal(otroMes.por_tarea.length, 0);
   assert.equal(JSON.stringify(c).includes('"monto":0,'), false);
 });

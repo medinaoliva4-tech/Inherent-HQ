@@ -37,6 +37,7 @@ export async function leerConfig() {
 const esNum = (x) => typeof x === 'number' && Number.isFinite(x) && x >= 0;
 export function validarConfig(b) {
   const errs = [], out = {};
+  if (!b || typeof b !== 'object' || Array.isArray(b)) return { ok: false, errores: ['la configuración debe ser un objeto'], config: {} };
   if (b.precios !== undefined) {
     const p = b.precios, lim = {};
     if (!p || typeof p !== 'object' || Array.isArray(p) || Object.keys(p).length > 60) errs.push('los precios: un objeto con un precio por modelo');
@@ -64,6 +65,8 @@ export function validarConfig(b) {
 
 // ---------- Presupuesto: tomar, devolver y liquidar con compare-and-set ----------
 const gastoId = (alcance, clave, mes) => `g--${alcance}--${lc(clave)}--${mes}`;
+const reservaId = (clave) => `r--${crypto.createHash('sha256').update(String(clave)).digest('hex')}`;
+const reservaKey = (x) => typeof x === 'string' && x.trim().length > 0 && x.length <= 200 ? x.trim() : null;
 // Toma `monto` del alcance de forma atómica: dos peticiones a la vez no pasan del tope (una gana, la otra se corta).
 async function tomarEn(alcance, clave, tope, monto, ahora, aviso) {
   const mes = mesDe(ahora), id = gastoId(alcance, clave, mes);
@@ -81,25 +84,60 @@ async function ajustar(alcance, clave, mes, delta) {
   const id = gastoId(alcance, clave, mes);
   for (let i = 0; i < 10; i++) {
     const d = await db.get(COLL_PRESUPUESTO, id); if (!d) return;
-    if (await db.update(COLL_PRESUPUESTO, id, { ...d, gastado: Math.max(0, Math.round((d.gastado + delta) * 1e8) / 1e8) }, d.v, 'presupuesto')) return;
+    const gastado = Number.isFinite(d.gastado) ? d.gastado : 0;
+    if (await db.update(COLL_PRESUPUESTO, id, { ...d, gastado: Math.max(0, Math.round((gastado + delta) * 1e8) / 1e8) }, d.v, 'presupuesto')) return;
   }
 }
-// Reserva `monto` en cada alcance que tenga tope aprobado (persona, cliente; el agente con su tope mensual). Si uno corta, devuelve lo ya tomado.
-export async function reservar({ persona, cliente = '', agente = '', topeAgente = null }, monto, { ahora = Date.now(), config = null } = {}) {
-  const cfg = config || await leerConfig(), mes = mesDe(ahora), tomados = [], avisos = [], sinTope = [];
-  const alcances = [['persona', persona, cfg.topes?.persona?.[lc(persona)]], ['cliente', cliente, cfg.topes?.cliente?.[lc(cliente)]], ['agente', agente, topeAgente]].filter(([, clave]) => clave);
+// Reserva `monto` en todos los alcances aplicables. Un costo positivo exige tope aprobado
+// por la persona que ejecuta y, si aplica, por el cliente. La llave evita cobrar dos veces.
+export async function reservar({ persona, cliente = '', agente = '', topeAgente = null }, monto, { ahora = Date.now(), config = null, idempotencia = null } = {}) {
+  const cfg = config || await leerConfig(), mes = mesDe(ahora), key = idempotencia == null ? crypto.randomUUID() : reservaKey(idempotencia);
+  if (!key) return { ok: false, estado: 'idempotencia_invalida', mensajes: ['La llave de la tarea no es válida.'] };
+  if (typeof monto !== 'number' || !Number.isFinite(monto) || monto < 0) return { ok: false, estado: 'monto_invalido', mensajes: ['El costo no está disponible: no se autoriza la tarea.'] };
+  const id = reservaId(key), previa = await db.get(COLL_PRESUPUESTO, id);
+  if (previa) {
+    if (previa.monto !== monto) return { ok: false, estado: 'idempotencia_conflicto', mensajes: ['La llave de la tarea ya se usó con otro costo.'] };
+    if (previa.estado === 'reservada') return { ...previa.resultado, repetida: true, reserva_id: id };
+    return { ...(previa.resultado || { ok: true, tomados: [] }), repetida: true, finalizada: true, reserva_id: id };
+  }
+  if (monto === 0) return { ok: true, tomados: [], monto, mes, avisos: [], sinTope: [] };
+  const personaKey = lc(persona), clienteKey = lc(cliente), sinTope = [];
+  const alcances = [['persona', personaKey, cfg.topes?.persona?.[personaKey]]];
+  if (clienteKey) alcances.push(['cliente', clienteKey, cfg.topes?.cliente?.[clienteKey]]);
+  for (const [alcance, clave, tope] of alcances) if (!clave || !esNum(tope)) sinTope.push(alcance);
+  if (sinTope.length) return { ok: false, estado: 'sin_tope', sinTope, mensajes: [`No hay tope aprobado para ${sinTope.join(' y ')}: no se autoriza un costo positivo.`] };
+  // El tope mensual del propio agente se suma a los de persona y cliente: no los reemplaza.
+  if (agente && esNum(topeAgente)) alcances.push(['agente', agente, topeAgente]);
+  const tomados = [], avisos = [];
   for (const [alcance, clave, tope] of alcances) {
-    if (!esNum(tope)) { sinTope.push(alcance); continue; }
     const r = await tomarEn(alcance, clave, tope, monto, ahora, cfg.aviso);
     if (!r.ok) { for (const t of tomados) await ajustar(t.alcance, t.clave, mes, -monto); return { ok: false, alcance, mensajes: r.mensajes, estado: r.estado }; }
     tomados.push({ alcance, clave }); if (r.estado === 'aviso') avisos.push(...r.mensajes);
   }
-  return { ok: true, tomados, monto, mes, avisos, sinTope };
+  const resultado = { ok: true, tomados, monto, mes, avisos, sinTope: [] };
+  try {
+    await db.create(COLL_PRESUPUESTO, { tipo: 'reserva', estado: 'reservada', monto, mes, tomados, resultado }, 'presupuesto', id);
+    return { ...resultado, reserva_id: id };
+  } catch (e) {
+    if (!/duplicate|unique/i.test(e.message)) throw e;
+    for (const t of tomados) await ajustar(t.alcance, t.clave, mes, -monto);
+    const otra = await db.get(COLL_PRESUPUESTO, id);
+    if (otra?.monto === monto) return { ...(otra.resultado || resultado), repetida: true, reserva_id: id };
+    return { ok: false, estado: 'idempotencia_conflicto', mensajes: ['La llave de la tarea ya se usó con otro costo.'] };
+  }
 }
-// Al terminar: lo real reemplaza a la reserva. Costo desconocido (null) = se suelta toda la reserva y el libro dice «sin dato».
+// Al terminar: lo real reemplaza la reserva. El costo desconocido suelta toda la reserva.
 export async function liquidar(h, real) {
+  if (!h?.tomados?.length || h.monto === 0) return;
+  if (!h.reserva_id) { const delta = (real == null ? 0 : real) - h.monto; if (delta !== 0) for (const t of h.tomados) await ajustar(t.alcance, t.clave, h.mes, delta); return; }
+  const d = await db.get(COLL_PRESUPUESTO, h.reserva_id);
+  if (!d || d.estado !== 'reservada') return;
+  const tomado = await db.update(COLL_PRESUPUESTO, h.reserva_id, { ...d, estado: 'liquidando' }, d.v, 'presupuesto');
+  if (!tomado) return;
   const delta = (real == null ? 0 : real) - h.monto;
   if (delta !== 0) for (const t of h.tomados) await ajustar(t.alcance, t.clave, h.mes, delta);
+  const final = await db.get(COLL_PRESUPUESTO, h.reserva_id);
+  if (final) await db.update(COLL_PRESUPUESTO, h.reserva_id, { ...final, estado: real == null ? 'liberada' : 'liquidada', real: real == null ? null : real }, final.v, 'presupuesto');
 }
 export const liberar = (h) => liquidar(h, 0);
 async function anotarGasto(e) { return db.create(COLL_PRESUPUESTO, { tipo: 'libro', ...e }, 'presupuesto'); }
@@ -180,12 +218,21 @@ export function rutas(on, { ejecutor = null, juez = null, ahora = () => Date.now
       if (typeof ejecutor !== 'function') fail(503, 'disconnected', 'No hay un modelo conectado para correr el banco: dice «disconnected». Conéctalo y vuelve a intentar.');
       let modelo = d.spec.modelo; // se puede probar OTRO modelo con la misma especificación: así el router tiene con qué comparar
       if (b.modelo != null) { modelo = lc(b.modelo); if (!MODELOS_IDS.includes(modelo)) fail(400, 'MODELO', 'Ese modelo no está en la tabla'); }
-      const spec = { ...d.spec, modelo }, cfg = await leerConfig(), t = ahora(), mes = mesDe(t), tarea = `banco:${d.agent_id}--v${d.version}`;
-      const ctx = { persona: u.email, cliente: spec.contexto.cliente, agente: d.agent_id, topeAgente: spec.presupuesto.por_mes }, gastos = [], avisos = new Set();
+      const spec = { ...d.spec, modelo }, cfg = await leerConfig(), t = ahora(), mes = mesDe(t), tarea = `banco:${d.agent_id}--v${d.version}`, casosHash = sha(vc.casos), idempotencia = reservaKey(b.idempotencia);
+      if (idempotencia) {
+        const previa = (await db.list(COLL_BANCO)).find((x) => x.tipo === 'banco' && x.agent_id === d.agent_id && x.version === d.version && x.modelo === modelo && x.por === u.email && x.idempotencia === idempotencia);
+        if (previa) return res.json({ id: previa.id, version: previa.version, modelo: previa.modelo, reporte: previa.reporte, presupuesto: previa.presupuesto || { cortado: false, avisos: [] }, repetida: true });
+      }
+      const ctx = { persona: u.email, cliente: spec.contexto.cliente, agente: d.agent_id, topeAgente: spec.presupuesto.por_mes }, corrida = idempotencia || crypto.randomUUID(), gastos = [], avisos = new Set();
       let cortado = null;
       const conPresupuesto = async (sp, caso) => {
-        const h = await reservar(ctx, sp.presupuesto.por_corrida, { ahora: t, config: cfg });
+        const precio = cfg.precios?.[sp.modelo];
+        if (!precio || !esNum(precio.in) || !esNum(precio.out)) { cortado ||= { estado: 'costo_desconocido', mensajes: ['El costo del modelo no está aprobado: no se autoriza la tarea.'] }; throw Object.assign(new Error(cortado.mensajes[0]), { code: 'PRESUPUESTO' }); }
+        const monto = precio.in === 0 && precio.out === 0 ? 0 : sp.presupuesto.por_corrida; // un modelo gratis no necesita tope
+        const h = await reservar(ctx, monto, { ahora: t, config: cfg, idempotencia: `${tarea}:${modelo}:${u.email}:${corrida}:${caso.id}` });
         if (!h.ok) { cortado ||= h; throw Object.assign(new Error(h.mensajes?.[0] || 'Presupuesto agotado'), { code: 'PRESUPUESTO' }); }
+        if (h.finalizada) throw Object.assign(new Error('La tarea ya fue liquidada con esta llave.'), { code: 'PRESUPUESTO' });
+        if (h.repetida) throw Object.assign(new Error('La tarea ya está en curso con esta llave.'), { code: 'PRESUPUESTO' });
         h.avisos.forEach((a) => avisos.add(a));
         let r; try { r = await ejecutor(sp, caso); } catch (e) { await liberar(h); throw e; }
         const costo = costoDe(r, cfg.precios, sp.modelo); await liquidar(h, costo);
@@ -195,8 +242,9 @@ export function rutas(on, { ejecutor = null, juez = null, ahora = () => Date.now
       const reporte = await correrBanco(spec, vc.casos, { ejecutar: conPresupuesto, precios: cfg.precios, juez });
       for (const g of gastos) await anotarGasto({ tarea, caso: g.caso, persona: u.email, cliente: spec.contexto.cliente, agente: d.agent_id, modelo: g.modelo, monto: g.monto, mes, en: new Date(t).toISOString() });
       for (const c of reporte.porCaso) c.texto = redactar(c.texto);
-      const doc = await db.create(COLL_BANCO, { tipo: 'banco', agent_id: d.agent_id, version: d.version, modelo, casos_hash: sha(vc.casos), por: u.email, mes, reporte }, u.email);
-      res.json({ id: doc.id, version: d.version, modelo, reporte, presupuesto: { cortado: Boolean(cortado), avisos: [...avisos], sin_tope: cfg.aprobado ? undefined : 'No hay topes aprobados por el CEO: no se aplicó ninguno.' } });
+      const presupuesto = { cortado: Boolean(cortado), avisos: [...avisos], sin_tope: cfg.aprobado ? undefined : 'No hay topes aprobados por el CEO: no se aplicó ninguno.' };
+      const doc = await db.create(COLL_BANCO, { tipo: 'banco', agent_id: d.agent_id, version: d.version, modelo, casos_hash: casosHash, idempotencia: idempotencia || undefined, por: u.email, mes, reporte, presupuesto }, u.email);
+      res.json({ id: doc.id, version: d.version, modelo, reporte, presupuesto, repetida: false });
     } catch (e) { err(res, e); }
   });
 
@@ -224,27 +272,40 @@ export function rutas(on, { ejecutor = null, juez = null, ahora = () => Date.now
     res.json(elegirModelo(historial, { calidadMin }));
   });
 
-  // El panel de costo: gasto del mes por tarea, persona, cliente y agente, con su tope (null donde el CEO no aprobó uno).
-  // CEO y COO ven todo; el resto, solo lo que gastó él.
+  // El panel de costo: cada persona ve su consumo; solo el CEO ve todos los consumos.
   on('GET', 'sistemas/costo', async (req, res) => {
     const u = await abre(req, res); if (!u) return;
-    const mes = /^\d{4}-\d{2}$/.test(String(req.query?.mes || '')) ? String(req.query.mes) : mesDe(ahora()), cfg = await leerConfig();
-    const libro = (await db.list(COLL_PRESUPUESTO)).filter((x) => x.tipo === 'libro' && x.mes === mes && (alto(u) || lc(x.persona) === lc(u.email)));
+    const mes = /^\d{4}-\d{2}$/.test(String(req.query?.mes || '')) ? String(req.query.mes) : mesDe(ahora()), cfg = await leerConfig(), sc = await scoper(u), veTodo = u.role === 'ceo';
+    const visibleCliente = (x) => !x.cliente || veTodo || !sc || (typeof sc.client === 'function' && sc.client(x.cliente));
+    const libro = (await db.list(COLL_PRESUPUESTO)).filter((x) => x.tipo === 'libro' && x.mes === mes && (veTodo || lc(x.persona) === lc(u.email)) && visibleCliente(x));
     const suma = (clave, tope) => {
       const m = new Map();
       for (const e of libro) { const k = clave(e); if (!k) continue; const a = m.get(k) || { clave: k, gastado: 0, sin_dato: 0, corridas: 0 }; a.corridas++; if (e.monto == null) a.sin_dato++; else a.gastado = Math.round((a.gastado + e.monto) * 1e8) / 1e8; m.set(k, a); }
-      for (const k of Object.keys(tope || {})) if (!m.has(k) && (alto(u) || k === lc(u.email))) m.set(k, { clave: k, gastado: 0, sin_dato: 0, corridas: 0 });
+      for (const k of Object.keys(tope || {})) if (!m.has(k) && (veTodo || k === lc(u.email))) m.set(k, { clave: k, gastado: 0, sin_dato: 0, corridas: 0 });
       return [...m.values()].map((a) => { const t = tope?.[a.clave] ?? null; return { ...a, tope: t, estado: estadoDeTope(a.gastado, t, cfg.aviso), pct: t ? Math.round((a.gastado / t) * 1e4) / 1e4 : null }; }).sort((x, z) => z.gastado - x.gastado);
     };
-    res.json({ mes, aviso: cfg.aviso, topes_aprobados: cfg.aprobado, por_tarea: suma((e) => e.tarea, null), por_persona: suma((e) => lc(e.persona), cfg.topes.persona), por_cliente: suma((e) => lc(e.cliente), cfg.topes.cliente), por_agente: suma((e) => e.agente, null), sin_precio: libro.filter((e) => e.monto == null).length });
+    const topesCliente = veTodo ? cfg.topes.cliente : Object.fromEntries(Object.entries(cfg.topes.cliente || {}).filter(([k]) => !sc || sc.client(k)));
+    res.json({ mes, aviso: cfg.aviso, topes_aprobados: cfg.aprobado, por_tarea: suma((e) => e.tarea, null), por_persona: suma((e) => lc(e.persona), veTodo ? cfg.topes.persona : { [lc(u.email)]: cfg.topes.persona?.[lc(u.email)] }), por_cliente: suma((e) => lc(e.cliente), topesCliente), por_agente: suma((e) => e.agente, null), sin_precio: libro.filter((e) => e.monto == null).length });
   });
   // El CEO aprueba precios por modelo, topes por persona y cliente, y la política de activación.
   on('POST', 'sistemas/costo', async (req, res) => {
     const u = await guard(req, res, undefined, { client: true }); if (!u) return;
     if (u.role === 'client') return res.status(404).json({ error: 'No existe' });
     if (u.role !== 'ceo') return res.status(403).json({ error: 'Solo el CEO aprueba precios y topes' });
-    const v = validarConfig(body(req)); if (!v.ok) return res.status(400).json({ error: v.errores.join(' · '), code: 'CONFIG', errores: v.errores });
-    await db.upsert(COLL_PRESUPUESTO, 'config', { tipo: 'config', ...v.config, aprobado_por: u.email }, u.email);
-    res.json({ ok: true, guardado: Object.keys(v.config) });
+    const entrada = body(req), v = validarConfig(entrada); if (!v.ok) return res.status(400).json({ error: v.errores.join(' · '), code: 'CONFIG', errores: v.errores });
+    const actual = await db.get(COLL_PRESUPUESTO, 'config');
+    if (actual) {
+      if (entrada.v !== undefined && entrada.v !== actual.v) return res.status(409).json({ error: 'La configuración cambió justo ahora. Vuelve a intentar.', code: 'CONFLICTO' });
+      const guardado = await db.update(COLL_PRESUPUESTO, 'config', { ...actual, tipo: 'config', ...v.config, aprobado_por: u.email }, actual.v, u.email);
+      if (!guardado) return res.status(409).json({ error: 'La configuración cambió justo ahora. Vuelve a intentar.', code: 'CONFLICTO' });
+      return res.json({ ok: true, v: guardado.v, guardado: Object.keys(v.config) });
+    }
+    try {
+      const guardado = await db.create(COLL_PRESUPUESTO, { tipo: 'config', ...v.config, aprobado_por: u.email }, u.email, 'config');
+      res.json({ ok: true, v: guardado.v, guardado: Object.keys(v.config) });
+    } catch (e) {
+      if (/duplicate|unique/i.test(e.message)) return res.status(409).json({ error: 'La configuración cambió justo ahora. Vuelve a intentar.', code: 'CONFLICTO' });
+      throw e;
+    }
   });
 }
