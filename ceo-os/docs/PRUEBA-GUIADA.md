@@ -22,6 +22,8 @@ Haz una cosa por paso. Usa datos de prueba; no publiques ni envíes nada.
 
 10. **Pulsa `⌘K`.** Elige una búsqueda o acción. **Debe pasar:** aparece el buscador de Inherent OS y puedes abrir el resultado elegido.
 
+11. **Abre `#/sistemas/workflows`** (CEO o COO). Toca «＋ Aprobación», luego «＋ Acción», elige «Crea una tarea en Operaciones», escribe el título, toca «Guardar borrador» y después «▶ Iniciar corrida». **Debe pasar:** la corrida dice «Espera aprobación» y muestra lo que vas a aprobar; al tocar «Aprobar este paso» queda «Completado» y la tarea aparece en Operaciones.
+
 ## Lo que NO está conectado todavía
 
 - Correo.

@@ -179,6 +179,29 @@ await test('rutas: GET /api/workflow-runs lista compacto con las mismas reglas d
   assert.equal('params' in c.pasos.n, false);
   assert.ok((await req('ceo', 'workflow-runs?estado=cancelado')).data.corridas.every((x) => x.estado === 'cancelado'), 'el filtro por estado funciona');
 });
+await test('rutas: el detalle trae el contenido exacto que se aprueba, y aprobar desde ahí termina la corrida', async () => {
+  const d = { definicion: { id: 'con-ok', nombre: 'Con OK', pasos: [{ id: 'ok', tipo: 'aprobacion', aprueba: 'coo' }, { id: 't', tipo: 'accion', adaptador: 'crear-tarea', depende: ['ok'], params: { titulo: 'Tarea con OK' } }] } };
+  assert.equal((await req('coo', 'workflows', 'POST', d)).status, 200);
+  const r = await req('team', 'workflows/con-ok/run', 'POST', { key: 'ok-1', input: { nota: 'esto se revisa' } });
+  const det = await req('coo', `workflow-runs/${r.data.id}`);
+  assert.equal(det.data.aqui, true); assert.deepEqual(det.data.plan.map((p) => [p.id, p.tipo]), [['ok', 'aprobacion'], ['t', 'accion']]);
+  const [x] = det.data.por_aprobar; assert.equal(x.id, 'ok'); assert.deepEqual(x.input, { nota: 'esto se revisa' }); assert.deepEqual(x.despues, [{ id: 't', adaptador: 'crear-tarea', params: { titulo: 'Tarea con OK' } }]);
+  const fin = await req('coo', `workflow-runs/${r.data.id}/pasos/ok/aprobar`, 'POST', { hash: det.data.pasos.ok.hash, v: det.data.v });
+  assert.equal(fin.status, 200); assert.equal(fin.data.estado, 'completado');
+});
+await test('rutas: una corrida de otra pantalla (lote de correos) no se aprueba, avanza, cancela ni se inicia desde Workflows', async () => {
+  const ajenos = { 'lead-enviar-x': { externo: true, execute: async () => ({}) } };
+  const def2 = await W.guardarDefinicion(ceo, def('de-revenue', [{ id: 'ok', tipo: 'aprobacion', aprueba: 'coo' }, { id: 'enviar', tipo: 'accion', adaptador: 'lead-enviar-x', depende: ['ok'] }]), { adaptadores: ajenos });
+  const { run } = await W.iniciar(ceo, def2, { key: 'lote', input: { lote_id: 'L1' } }); await W.avanzar(run.id, { adaptadores: ajenos });
+  const det = await req('ceo', `workflow-runs/${run.id}`);
+  assert.equal(det.data.aqui, false); assert.equal(det.data.lote_id, 'L1'); assert.deepEqual(det.data.por_aprobar, []);
+  for (const [ruta, b] of [[`workflow-runs/${run.id}/pasos/ok/aprobar`, { hash: det.data.pasos.ok.hash, v: det.data.v }], [`workflow-runs/${run.id}/avanzar`, {}], [`workflow-runs/${run.id}/cancelar`, {}], ['workflows/de-revenue/run', { key: 'z' }]]) {
+    const r = await req('ceo', ruta, 'POST', b); assert.equal(r.status, 409, ruta); assert.equal(r.data.code, 'OTRA_PANTALLA');
+  }
+  assert.equal((await db.get(W.COLL_RUN, run.id)).estado, 'esperando_aprobacion', 'queda intacta');
+  assert.equal((await req('ceo', 'workflow-runs')).data.corridas.find((c) => c.id === run.id).aqui, false);
+  assert.equal((await req('ceo', 'workflows')).data.definiciones.find((x) => x.def_id === 'de-revenue').aqui, false);
+});
 await test('rutas: las colecciones del motor no se leen ni se escriben por la ruta genérica /api/db', async () => {
   for (const c of ['wf_runs', 'wf_defs', 'wf_events', 'wf_limits', 'native_codes']) for (const [m, role] of [['GET', 'ceo'], ['POST', 'ceo']]) { const r = await req(role, `db/${c}`, m, { x: 1 }); assert.ok([403, 404].includes(r.status), `${m} ${c} → ${r.status}`); }
 });

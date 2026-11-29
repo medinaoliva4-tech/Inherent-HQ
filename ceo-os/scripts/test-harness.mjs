@@ -102,9 +102,10 @@ for (const online of [true, false]) for (const [me, quien] of [[ceo, 'CEO'], [ot
     const s = await pagina(me, id, online), c = `${id || 'portada'}/${quien}/${online}`;
     limpio(s, c);
     assert.match(s, /Inherent AI/); assert.ok(!/AI Harness/.test(s), `${c}: dice «AI Harness»`); assert.ok(!/Hermes/.test(s), `${c}: menciona Hermes`);
-    assert.match(s, /href="#\/chat"/); assert.match(s, /href="#\/ai\/mcps"/);
+    assert.match(s, /href="#\/ai\/mcps"/);
     assert.ok(llamadasOS.every((x) => x.method === 'GET'), `${c}: solo lee`);
     if (id === '') {
+      assert.match(s, /href="#\/chat"/); // el Chat se abre desde su tarjeta de la portada (la pestaña se quitó el 15-nov)
       assert.match(s, /Abrir el Chat/); assert.match(s, /Ver los agentes/); assert.match(s, /Ver conexiones/); assert.ok(!/aria-current/.test(s), 'en la portada ninguna pestaña está abierta');
       if (online) { assert.match(s, /En línea/); assert.match(s, /deepseek-v4-flash/); } else assert.match(s, /Fuera de línea/);
       assert.match(s, /1 trabajo espera tu OK/); assert.match(s, /2 trabajos en curso/); assert.match(s, /1 conexión/);
