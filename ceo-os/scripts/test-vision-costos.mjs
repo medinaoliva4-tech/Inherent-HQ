@@ -150,4 +150,15 @@ await test('el panel filtra otra marca por alcance', async () => {
   assert.equal(r.data.por_cliente[0].gastado, 1.01);
 });
 
+await test('el CEO recibe versión y topes, y puede guardar un cambio sin borrar los demás', async () => {
+  const antes = (await api(E.ceo, 'sistemas/costo')).data;
+  assert.ok(Number.isInteger(antes.v)); assert.ok(Object.keys(antes.topes.persona).length);
+  const topes = { persona: { ...antes.topes.persona, 'nuevo@inherentglobal.com': 3 }, cliente: antes.topes.cliente };
+  assert.equal((await api(E.ceo, 'sistemas/costo', 'POST', { v: antes.v, topes })).status, 200);
+  const luego = (await api(E.ceo, 'sistemas/costo')).data;
+  for (const k of Object.keys(antes.topes.persona)) assert.equal(luego.topes.persona[k], antes.topes.persona[k]);
+  assert.equal((await api(E.ceo, 'sistemas/costo', 'POST', { v: antes.v, topes })).status, 409);
+  assert.equal((await api(E.ai, 'sistemas/costo')).data.topes, undefined);
+});
+
 console.log(`${count} pruebas de costos OK`);

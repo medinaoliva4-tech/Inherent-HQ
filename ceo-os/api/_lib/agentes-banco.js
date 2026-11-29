@@ -285,7 +285,7 @@ export function rutas(on, { ejecutor = null, juez = null, ahora = () => Date.now
       return [...m.values()].map((a) => { const t = tope?.[a.clave] ?? null; return { ...a, tope: t, estado: estadoDeTope(a.gastado, t, cfg.aviso), pct: t ? Math.round((a.gastado / t) * 1e4) / 1e4 : null }; }).sort((x, z) => z.gastado - x.gastado);
     };
     const topesCliente = veTodo ? cfg.topes.cliente : Object.fromEntries(Object.entries(cfg.topes.cliente || {}).filter(([k]) => !sc || sc.client(k)));
-    res.json({ mes, aviso: cfg.aviso, topes_aprobados: cfg.aprobado, por_tarea: suma((e) => e.tarea, null), por_persona: suma((e) => lc(e.persona), veTodo ? cfg.topes.persona : { [lc(u.email)]: cfg.topes.persona?.[lc(u.email)] }), por_cliente: suma((e) => lc(e.cliente), topesCliente), por_agente: suma((e) => e.agente, null), sin_precio: libro.filter((e) => e.monto == null).length });
+    res.json({ mes, aviso: cfg.aviso, topes_aprobados: cfg.aprobado, ...(veTodo ? { v: (await db.get(COLL_PRESUPUESTO, 'config'))?.v ?? null, topes: cfg.topes } : {}), por_tarea: suma((e) => e.tarea, null), por_persona: suma((e) => lc(e.persona), veTodo ? cfg.topes.persona : { [lc(u.email)]: cfg.topes.persona?.[lc(u.email)] }), por_cliente: suma((e) => lc(e.cliente), topesCliente), por_agente: suma((e) => e.agente, null), sin_precio: libro.filter((e) => e.monto == null).length });
   });
   // El CEO aprueba precios por modelo, topes por persona y cliente, y la política de activación.
   on('POST', 'sistemas/costo', async (req, res) => {
