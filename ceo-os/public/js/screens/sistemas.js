@@ -138,10 +138,13 @@ export async function render(el, { me, sub = [] }) {
   area.addEventListener('change', () => { filtro = area.value; pintar(); });
   const cargar = async () => { try { lista = (await api('sistemas/agentes')).agentes || []; } catch { lista = []; } try { costo = await api('sistemas/costo'); } catch { costo = null; } pintar(); };
   const nuevoBtn = h('button', { type: 'button', class: 'btn sa-nuevo', disabled: !puede }, '＋ Nuevo agente'); nuevoBtn.addEventListener('click', () => nuevo(null, true));
+  const costoBox = h('div', { class: 'sa-costo-box' });
   cuerpo.replaceChildren(h('div', { class: 'sa-cols' },
     h('aside', { class: 'sa-lista', 'aria-label': 'Mis agentes' }, h('header', { class: 'sa-lista-h' }, h('b', {}, 'Mis agentes ', cuenta), nuevoBtn), h('div', { class: 'sa-filtro' }, buscar, area), listaBox),
-    mainBox));
+    mainBox), costoBox);
   el.replaceChildren(cuerpo); await cargar();
+  const { pintarCosto } = await import('../sistemas/costo-ui.js');
+  pintarCosto(costoBox, { me });
   // ⌘K → «Construir un agente» llega aquí con la bandera puesta: abre el constructor con IA una vez.
   let abrirIA = false; try { abrirIA = sessionStorage.getItem('sa.abrir-ia') === '1'; sessionStorage.removeItem('sa.abrir-ia'); } catch { /* sin almacenamiento */ }
   if (abrirIA && puede) constructor(null, { ia: true, alGuardar: () => render(el, { me, sub }) });

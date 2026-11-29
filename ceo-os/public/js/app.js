@@ -253,7 +253,7 @@ function resolve(path) {
   const a = parts[0];
   if (a === 'me') return { key: 'me', rest: parts.slice(1), url: parts.join('/') };
   if (a === 'avisos') return sees('avisos') ? { key: 'avisos', rest: [], url: 'avisos' } : fallback();
-  if (a === 'home') return sees('home') ? { key: 'home', rest: [], url: 'home' } : fallback();
+  if (a === 'home') return sees('home') ? { key: 'home', rest: parts.slice(1), url: parts.join('/') } : fallback();
   if (a === 'studio') return sees('studio') && me.role !== 'client' ? { key: 'studio', rest: parts.slice(1), url: parts.join('/') } : fallback();
   if (a === 'revenue') return me.role !== 'client' && me.areas.includes('sales') ? { key: 'revenue', rest: parts.slice(1), url: parts.join('/') } : fallback();
   if (a === 'sistemas') return sees('sistemas') && me.role !== 'client' ? { key: 'sistemas', rest: parts.slice(1), url: parts.join('/') } : fallback();

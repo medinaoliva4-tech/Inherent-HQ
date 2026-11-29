@@ -54,7 +54,11 @@ const relativo = (s) => {
   return fdate(String(s).slice(0, 10));
 };
 
-export async function render(el, { me, alive }) {
+export async function render(el, { me, alive, sub = [] }) {
+  if (sub[0] === 'ritmos') {
+    const { pintarRitmos } = await import('../pulso/ritmos-ui.js');
+    return pintarRitmos(el, { ritmo: sub[1] || 'lunes', onChange: (ritmo) => { location.hash = `#/home/ritmos/${ritmo}`; } });
+  }
   const ceoish = me.role === 'ceo' || me.role === 'coo';
   const acc = dueAccess(me), seesClients = (me.areas || []).includes('clients');
   let [tasks, projects, people, accounts] = await Promise.all([col('tasks').list(), col('projects').list().catch(() => []), teamList().catch(() => []), col('accounts').list().catch(() => []), cargarContexto(me).catch(() => [])]);
@@ -134,7 +138,7 @@ export async function render(el, { me, alive }) {
     ${bdays.length ? html`<div class="bday">${bdays.map((p) => { const now = p.birthday === soon[0], mine = (p.email || p.id) === me.email; return html`<span class="bdi ${now ? 'now' : ''}">${now ? (mine ? html`${ico('spark')} <b>¡Feliz cumpleaños, ${first}!</b>` : html`${ico('cake')} <b>Hoy cumple ${p.name.split(' ')[0]}</b>`) : html`${ico('cake')} ${p.name.split(' ')[0]} cumple el ${bdayText(p.birthday)}`}</span>`; })}</div>` : ''}
     ${connectNotice(me)}`;
   // CEO/COO: el hero en una línea y los avisos como una tira fina (lo de arriba no debe empujar el tablero fuera de la vista).
-  const heroFino = (linea) => html`<div class="home-hero sp-hero hz-hero"><h1>Hoy</h1><p>${greet()}, <em>${first}</em> · ${fechaLarga}${linea || ''}</p></div>
+  const heroFino = (linea) => html`<div class="home-hero sp-hero hz-hero"><div><h1>Hoy</h1><p>${greet()}, <em>${first}</em> · ${fechaLarga}${linea || ''}</p></div><a class="btn ghost sm hoy-ritmos" href="#/home/ritmos">Ver ritmos</a></div>
     ${bdays.length ? html`<div class="bday">${bdays.map((p) => { const now = p.birthday === soon[0], mine = (p.email || p.id) === me.email; return html`<span class="bdi ${now ? 'now' : ''}">${now ? (mine ? html`${ico('spark')} <b>¡Feliz cumpleaños, ${first}!</b>` : html`${ico('cake')} <b>Hoy cumple ${p.name.split(' ')[0]}</b>`) : html`${ico('cake')} ${p.name.split(' ')[0]} cumple el ${bdayText(p.birthday)}`}</span>`; })}</div>` : ''}`;
   const avisosFinos = () => {
     const vacia = me.role === 'ceo' && !tasks.length && !projects.length, ia = !(me.mcp || aiCerrado() || me.role === 'client');

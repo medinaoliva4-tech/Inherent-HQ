@@ -61,7 +61,9 @@ export async function pintarCanales(box) {
     const cuerpo = error ? h('div', { class: 'cn-vacio' }, h('b', {}, 'No pude leer los canales'), h('p', {}, error.message || ''), accion('Reintentar', cargar, 'ghost'))
       : !datos ? h('div', { class: 'cn-cs', 'aria-busy': 'true' }, h('div', { class: 'cn-esq' }), h('div', { class: 'cn-esq' }), h('div', { class: 'cn-esq' }))
       : h('div', { class: 'cn-cs' }, datos.canales.map(tarjeta));
-    zona.replaceChildren(h('div', { class: 'cn-main' }, tarjetaCodigo(), cuerpo), reglas);
+    const guia = h('section', { class: 'cn-reglas cn-guia' }, h('h2', {}, 'Telegram · conectar un grupo a una marca'), h('ol', {}, h('li', {}, 'En el grupo escribe ', h('code', {}, '/cliente <slug>'), ' · usa el slug de la marca.'), h('li', {}, 'En BotFather apaga ', h('b', {}, 'Privacy Mode'), ' para que el bot pueda leer el grupo.'), h('li', {}, 'El grupo queda ligado solo a esa marca y a quien tiene alcance.')),
+      h('p', {}, h('b', {}, 'Transcripciones: '), 'todavía no hay ningún note taker conectado. Para conectarlo falta definir NOTETAKER_WEBHOOK_SECRET en el servidor y apuntar el servicio al webhook.'));
+    zona.replaceChildren(h('div', { class: 'cn-main' }, tarjetaCodigo(), cuerpo), guia, reglas);
   }
   pintar(); await cargar();
 }

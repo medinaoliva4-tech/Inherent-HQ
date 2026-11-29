@@ -187,10 +187,16 @@ async function lotes(cuerpo, estadoCan, lista0) {
 }
 
 export async function render(el, { me, sub: rest = [] }) {
+  if (rest[0] === 'atribucion') {
+    const cuerpo = h('div', { class: 'rv-cuerpo' });
+    el.replaceChildren(h('div', { class: 'rv rv-v-atribucion' }, h('header', { class: 'rv-h' }, h('div', {}, h('h1', {}, 'Revenue'), h('p', {}, 'Registra de dónde salió cada venta y conserva sus correcciones.')), h('nav', { class: 'rv-seg', role: 'tablist', 'aria-label': 'Revenue' }, h('a', { href: '#/revenue', role: 'tab' }, 'Buscar'), h('a', { href: '#/revenue/lotes', role: 'tab' }, 'Lotes'), h('a', { href: '#/revenue/atribucion', role: 'tab', class: 'on', 'aria-selected': 'true' }, 'Atribución'))), cuerpo));
+    const { pintarAtribucion } = await import('../revenue/atribucion-ui.js');
+    return pintarAtribucion(cuerpo, { me });
+  }
   const cuerpo = h('div', { class: 'rv-cuerpo' }), id = rest[0] && rest[0] !== 'nuevo' && rest[0] !== 'lotes' ? rest[0] : '', vista = id ? 'lote' : rest[0] === 'lotes' ? 'lotes' : 'nuevo';
   let est = { lotes: [], correo: null, redactor: null }; try { est = await api('revenue/lotes'); } catch { /* sin lotes aún */ }
   const tab = (k, n, on) => h('a', { href: `#/revenue/${k}`, role: 'tab', class: on ? 'on' : '', 'aria-selected': String(!!on) }, n);
   el.replaceChildren(h('div', { class: `rv rv-v-${vista}` }, h('header', { class: 'rv-h' }, h('div', {}, h('h1', {}, 'Revenue'), h('p', {}, 'Encuentra a quién escribirle, redacta y manda solo lo que el CEO o el COO aprueben. ', h('a', { href: '#/org/sales' }, 'Ver el CRM →'))),
-    h('nav', { class: 'rv-seg', role: 'tablist', 'aria-label': 'Revenue' }, tab('nuevo', 'Buscar', vista === 'nuevo'), tab('lotes', `Lotes · ${est.lotes?.length || 0}`, vista !== 'nuevo'))), cuerpo));
+    h('nav', { class: 'rv-seg', role: 'tablist', 'aria-label': 'Revenue' }, tab('nuevo', 'Buscar', vista === 'nuevo'), tab('lotes', `Lotes · ${est.lotes?.length || 0}`, vista !== 'nuevo'), tab('atribucion', 'Atribución', false))), cuerpo));
   if (vista === 'lote') await lotePantalla(cuerpo, id, me, est, null); else if (vista === 'lotes') await lotes(cuerpo, est, est.lotes || []); else await nuevoLote(cuerpo, me, est);
 }

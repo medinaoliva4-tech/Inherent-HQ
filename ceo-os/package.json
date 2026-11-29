@@ -35,6 +35,7 @@
     "test:vision-propuesta": "node scripts/test-vision-propuesta.mjs",
     "test:vision-pulso": "node scripts/test-vision-pulso.mjs",
     "test:vision-contexto-fuentes": "node scripts/test-vision-contexto-fuentes.mjs",
+    "test:vision-pantallas": "node scripts/test-vision-pantallas-browser.mjs",
     "test:vision-canales": "node scripts/test-vision-canales.mjs && node scripts/test-vision-canales-chat.mjs",
     "test:vision-lead-engine": "node scripts/test-vision-lead-engine.mjs",
     "test:vision-intent": "node scripts/test-vision-intent.mjs",

@@ -37,7 +37,8 @@ function compromiso(c, { alCambiar }) {
 export async function pintarSala(box, { slug, alive = () => true }) {
   let sel = 'prometido', mem = null, error = null, ultimo = null;
   const zona = h('div', { class: 'sala' });
-  box.replaceChildren(zona);
+  const extras = h('div', { class: 'sala-extras' });
+  box.replaceChildren(zona, extras);
 
   // ---- Pegar: transcripción + origen + fecha → Procesar ----
   let origen = 'reunion';
@@ -96,5 +97,11 @@ export async function pintarSala(box, { slug, alive = () => true }) {
       mem.contradicciones?.length ? h('p', { class: 'sala-alerta' }, `⇄ ${mem.contradicciones.length} contradicción${mem.contradicciones.length === 1 ? '' : 'es'}: dos fechas distintas para lo mismo`) : '',
       barra, h('div', { class: 'sala-lista', role: 'tabpanel' }, ...(lista.length ? lista : [vacio]))));
   }
-  pintar(); await cargar();
+  pintar();
+  Promise.all([import('./propuesta-ui.js'), import('./contexto/pendientes-ui.js')]).then(([p, c]) => {
+    if (!alive()) return;
+    p.pintarPropuesta(extras, { slug, alive });
+    c.pintarPendientes(extras, { alive });
+  }).catch(() => {});
+  await cargar();
 }
