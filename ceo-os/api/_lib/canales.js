@@ -9,12 +9,14 @@
 import crypto from 'node:crypto';
 import * as db from './db.js';
 import * as session from './session.js';
-import { guard, userFor, effective, viewsDoc, domain } from './access.js';
+import { guard, userFor, effective, viewsDoc, domain, scoper } from './access.js';
 import { body } from './http.js';
 import { decisionesDe } from './decide.js';
 import { VACIO } from '../../public/js/decide.js';
 import { COLL } from '../../public/js/entregables.js';
 import * as M from '../../public/js/canales/mensajeria.js';
+import * as intel from './intel.js';
+import { contextoDeVoz } from '../../public/js/canales/voz.js';
 import { tratarGrupo } from './contexto-fuentes.js';
 
 export const COLL_V = 'canal_vinculos', COLL_C = 'canal_codigos', COLL_P = 'canal_pendientes', COLL_A = 'canal_avisados', CANALES = ['telegram', 'whatsapp', 'imessage'];
@@ -31,6 +33,12 @@ export function configurar(o = {}) { Object.assign(deps, o, o.tope ? { tope: { .
 const visitas = new Map();
 export const reiniciar = () => visitas.clear();
 const registra = (evt, extra = {}) => { try { deps.log({ evt, ...extra }); } catch {} };
+
+async function marcasPara(u) {
+  const sc = await scoper(u), slugs = await intel.clientSlugs(), cuentas = await db.list('accounts').catch(() => []), nombres = new Map();
+  for (const c of cuentas) { const slug = lc(c.slug || String(c.id || '').replace(/^acc-/, '')); if (slug) nombres.set(slug, c.name || c.nombre || slug); }
+  return slugs.filter((slug) => slug === 'inherent' || !sc || sc.client(slug)).map((slug) => ({ slug, nombre: nombres.get(slug) || slug }));
+}
 
 // ---------- Adaptadores ----------
 const limpiaToken = (s) => String(s || '').split(env('TELEGRAM_BOT_TOKEN') || '\u0000').join('***').split(env('WHATSAPP_TOKEN') || '\u0000').join('***').slice(0, 200);
@@ -150,7 +158,7 @@ function excede(m, ahoraMs) {
 export async function tratar(m) {
   const ahoraMs = deps.ahora(), out = (texto, extra = {}) => ({ canal: m.canal, chatId: m.chatId, texto, ...extra }), enviarTodo = async (xs) => { for (const x of xs) await enviar(x); };
   const tope = excede(m, ahoraMs);
-  if (m.chatType) { if (!tope) await tratarGrupo(m); return; }
+  if (m.chatType) { if (!tope) await tratarGrupo(m, { transcribir: deps.transcribir }); return; }
   let vin = await db.get(COLL_V, idV(m.canal, m.chatId));
   const cmd = m.tipo === 'comando' ? M.comandoDe(m.texto) : null;
   if (!vin) { // sin vínculo: silencio, salvo para /vincular (quien lo intenta necesita saber si el código sirvió)
@@ -179,7 +187,11 @@ export async function tratar(m) {
   let texto = m.texto;
   if (m.tipo === 'voz') {
     if (!deps.transcribir) { registra('canal_sin_voz', { canal: m.canal, email: u.email }); return enviarTodo([out('Aún no entiendo notas de voz en este canal. Escríbeme.')]); }
-    try { texto = M.limpio(await deps.transcribir({ canal: m.canal, archivoId: m.archivoId, usuario: u }), 2000); } catch { texto = ''; }
+    try { texto = M.limpio(await deps.transcribir({ canal: m.canal, chatId: m.chatId, archivoId: m.archivoId, duracion: m.duracion, usuario: u }), 2000); } catch (e) {
+      if (e?.code === 'SIN_CONEXION') return enviarTodo([out('La transcripción de voz no está conectada. Escríbeme.')]);
+      if (e?.code === 'LIMITE_DURACION' || e?.code === 'LIMITE_TAMANO') return enviarTodo([out('La nota de voz supera el límite permitido. Escríbeme.')]);
+      texto = '';
+    }
     if (!texto) return enviarTodo([out('No pude entender la nota de voz. Escríbeme.')]);
   }
   if (vin.espera) { // el mensaje que sigue a «Pedir cambios» es la nota
@@ -187,7 +199,8 @@ export async function tratar(m) {
     if (e.exp >= ahoraMs) return enviarTodo([out(await resolver(u, { accion: 'cambios', id: e.id, v: e.v, nota: texto }))]);
   }
   if (!deps.responder) { registra('canal_sin_chat', { canal: m.canal, email: u.email }); return enviarTodo([out('El chat aún no está conectado a este canal.')]); }
-  let r; try { r = await deps.responder(texto, u); } catch { r = 'No pude responder ahora. Intenta de nuevo.'; }
+  const contexto = contextoDeVoz(texto, await marcasPara(u), new Date(ahoraMs));
+  let r; try { r = await deps.responder(texto, u, contexto); } catch { r = 'No pude responder ahora. Intenta de nuevo.'; }
   const t = M.limpio(typeof r === 'string' ? r : r?.texto, 3500) || 'No tengo respuesta para eso.';
   await enviarTodo([out(t)]);
   if (m.canal === 'whatsapp') { // la ventana está abierta: lo que quedó pendiente ya puede salir
