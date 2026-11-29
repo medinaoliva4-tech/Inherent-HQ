@@ -90,7 +90,7 @@ else {
     await t('menú: Enter en un ítem corre su acción; ítem destructivo con su clase; atajo visible', async () => {
       await p.keyboard.press('Enter'); await p.waitForSelector('.ui-menu[data-state=open]'); await cuadro();
       assert.equal(await p.textContent('.ui-menu[data-state=open] .ui-mi.danger b'), 'Borrar'); assert.equal(await p.textContent('.ui-menu[data-state=open] .ui-mi.danger .ui-mi-k'), '⌫');
-      await p.keyboard.press('ArrowDown'); await p.keyboard.press('Enter');
+      await p.keyboard.press('ArrowDown'); await cuadro(); await p.keyboard.press('Enter');
       await p.waitForFunction(() => document.querySelector('#log').textContent === 'Duplicar');
     });
     await t('menú: submenú con → y vuelve con ←', async () => {
